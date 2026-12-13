@@ -443,7 +443,7 @@ def run_inference(image, model_choice, enable_cam=False):
     pred = CLASS_NAMES[pred_c]
 
     if not enable_cam:
-        gf = _blank_fig("Grad-CAM++ is OFF\nTurn it on from  ⚙ More Options  (under the Analyze button)")
+        gf = _blank_fig("Grad-CAM++ is OFF\nEnable 'Show Grad-CAM++ heatmap (XAI)' to view the overlay.")
     elif use_ens:
         gf = _blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap.")
     else:
@@ -466,7 +466,8 @@ def _dk(fig, axs):
         for s in ax.spines.values(): s.set_edgecolor(PANEL)
 
 def _fig_gradcam(raw, cam_img, pred, conf, model_name, activation=None, lung_mask=None):
-    fig, axes = plt.subplots(1, 2, figsize=(11, 5), dpi=90)
+    display_name = _DISPLAY_NAME.get(model_name, model_name)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5.5), dpi=90)
     _dk(fig, axes)
 
     axes[0].imshow(raw)
@@ -492,8 +493,8 @@ def _fig_gradcam(raw, cam_img, pred, conf, model_name, activation=None, lung_mas
         lvl = activation["activation_level"]
         sc = '#22c55e' if lvl == 'Low' else ('#f59e0b' if lvl == 'Medium' else '#ef4444')
         axes[1].set_title(
-            f"Grad-CAM++  ·  {model_name}\nActivation extent: {activation['activation_pct']:.1f}%  [{lvl}]",
-            color=WHT, fontsize=9, fontweight='bold', pad=8)
+            f"Grad-CAM++  ·  {display_name}\nActivation extent: {activation['activation_pct']:.1f}%  [{lvl}]",
+            color=WHT, fontsize=9.5, fontweight='bold', pad=10)
         axes[1].text(0.03, 0.96, lvl, transform=axes[1].transAxes,
                      fontsize=9, fontweight='bold', color='white', va='top',
                      bbox=dict(boxstyle='round,pad=0.3', facecolor=sc, alpha=0.9))
@@ -502,13 +503,14 @@ def _fig_gradcam(raw, cam_img, pred, conf, model_name, activation=None, lung_mas
         axes[1].set_title("Grad-CAM++ unavailable", color=MUT, fontsize=10)
     axes[1].axis("off")
 
-    fig.text(0.5, 0.97, "XAI — Grad-CAM++ Explainability Analysis",
-             ha='center', va='top', color=ACC, fontsize=11, fontweight='bold')
-    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.suptitle("XAI — Grad-CAM++ Explainability Analysis",
+                 y=0.975, color=ACC, fontsize=11.5, fontweight='bold')
+    plt.tight_layout(rect=[0, 0, 1, 0.89])
     return fig
 
 def _fig_prob(probs, model_name):
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), dpi=90)
+    display_name = _DISPLAY_NAME.get(model_name, model_name)
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), dpi=90)
     _dk(fig, axes)
 
     ax = axes[0]
@@ -517,7 +519,7 @@ def _fig_prob(probs, model_name):
                      edgecolor=BG, linewidth=1.2, height=0.55)
     ax.set_xlim(0, 120)
     ax.set_xlabel("Probability (%)", color=MUT, fontsize=9)
-    ax.set_title(f"{model_name} — Bar Chart", color=WHT, fontsize=10, fontweight='bold', pad=8)
+    ax.set_title(f"{display_name} — Bar Chart", color=WHT, fontsize=10, fontweight='bold', pad=10)
     best = int(np.argmax(probs))
     bars[best].set_edgecolor('white'); bars[best].set_linewidth(2)
     for bar, p in zip(bars, probs):
@@ -528,16 +530,24 @@ def _fig_prob(probs, model_name):
     ax2 = axes[1]
     ax2.set_facecolor(CARD)
     wedges, _, autotexts = ax2.pie(
-        probs, labels=CLASS_NAMES, colors=colors,
-        autopct=lambda p: f'{p:.1f}%' if p > 3 else '',
+        probs, labels=None, colors=colors,
+        autopct=lambda p: f'{p:.1f}%' if p >= 5 else '',
+        pctdistance=0.72,
         startangle=90, counterclock=False,
-        wedgeprops=dict(width=0.55, edgecolor=BG, linewidth=2),
-        textprops=dict(color=WHT, fontsize=8.5)
+        wedgeprops=dict(width=0.52, edgecolor=BG, linewidth=2),
+        textprops=dict(color=WHT, fontsize=8.5, fontweight='bold')
     )
-    for at in autotexts: at.set_color(WHT); at.set_fontsize(8)
-    ax2.set_title(f"{model_name} — Distribution", color=WHT, fontsize=10, fontweight='bold', pad=8)
+    for at in autotexts:
+        at.set_color(WHT)
+        at.set_fontsize(8.5)
+    leg_labels = [f"{c}  ({p*100:.1f}%)" for c, p in zip(CLASS_NAMES, probs)]
+    leg = ax2.legend(
+        wedges, leg_labels, loc="center left", bbox_to_anchor=(0.98, 0.5),
+        frameon=False, fontsize=8.5, labelcolor=WHT
+    )
+    ax2.set_title(f"{display_name} — Distribution", color=WHT, fontsize=10, fontweight='bold', pad=10)
 
-    plt.tight_layout(pad=1.5)
+    plt.tight_layout(pad=1.6)
     return fig
 
 def _fig_breakdown(per_model, single=False):
@@ -545,8 +555,9 @@ def _fig_breakdown(per_model, single=False):
         return None
 
     if single:
-        mname = list(per_model.keys())[0]
-        probs = per_model[mname]
+        mkey = list(per_model.keys())[0]
+        mname = _DISPLAY_NAME.get(mkey, mkey)
+        probs = per_model[mkey]
 
         fig = plt.figure(figsize=(11, 4.5), dpi=90)
         fig.patch.set_facecolor(BG)
@@ -731,7 +742,7 @@ def _build_md(pred, conf, probs, model_name, activation=None, per_model=None):
 
         <div class="metric-grid">
             <div class="metric-box"><span>Confidence</span><strong>{conf*100:.2f}%</strong></div>
-            <div class="metric-box"><span>Model</span><strong style="flex-direction:column;align-items:flex-start;gap:0.05rem;line-height:1.3;">{esc(model_name)}<small style="color:var(--mut);font-size:0.78rem;">Macro-F1: {score_display}</small></strong></div>
+            <div class="metric-box"><span>Model</span><strong style="flex-direction:column;align-items:flex-start;gap:0.05rem;line-height:1.3;">{esc(_DISPLAY_NAME.get(model_name, model_name))}<small style="color:var(--mut);font-size:0.78rem;">Macro-F1: {score_display}</small></strong></div>
             <div class="metric-box"><span>Grad-CAM++ Activation Extent</span><strong><i style="background:{act_color}"></i>{act_display}</strong></div>
         </div>
 
@@ -1748,7 +1759,7 @@ def _fig_cam_compare(raw_np, cmp_dict, act_pp, act_plain,
                      model_name, pred, conf, lung_mask=None):
     """Original | Grad-CAM | Grad-CAM++ — the same three-panel comparison
     predict.py's `camcompare` writes to disk, drawn in this app's dark theme."""
-    fig, axes = plt.subplots(1, 3, figsize=(15, 5.2), dpi=90)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5.8), dpi=90)
     _dk(fig, axes)
 
     axes[0].imshow(raw_np)
@@ -1785,9 +1796,9 @@ def _fig_cam_compare(raw_np, cmp_dict, act_pp, act_plain,
     for ax in axes:
         ax.axis("off")
 
-    fig.text(0.5, 0.975, f"Grad-CAM vs Grad-CAM++  ·  {model_name}",
-             ha='center', va='top', color=ACC, fontsize=11, fontweight='bold')
-    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.suptitle(f"Grad-CAM vs Grad-CAM++  ·  {model_name}",
+                 y=0.975, color=ACC, fontsize=11.5, fontweight='bold')
+    plt.tight_layout(rect=[0, 0, 1, 0.87])
     return fig
 
 
@@ -1833,7 +1844,7 @@ def _fig_seg(raw_np, seg):
     mask = seg["lung_mask"]
     bbox = seg.get("bbox")
 
-    fig, axes = plt.subplots(1, 3, figsize=(15, 5.2), dpi=90)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5.8), dpi=90)
     _dk(fig, axes)
 
     axes[0].imshow(raw_np)
@@ -1856,10 +1867,9 @@ def _fig_seg(raw_np, seg):
     for ax in axes:
         ax.axis("off")
 
-    fig.text(0.5, 0.975,
-             "Lung segmentation  ·  torchxrayvision chestx_det PSPNet (inference only)",
-             ha='center', va='top', color=ACC, fontsize=10, fontweight='bold')
-    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.suptitle("Lung Segmentation  ·  torchxrayvision chestx_det PSPNet (inference only)",
+                 y=0.975, color=ACC, fontsize=11, fontweight='bold')
+    plt.tight_layout(rect=[0, 0, 1, 0.87])
     return fig
 
 
@@ -1899,8 +1909,9 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
         with gr.Column(scale=1, min_width=0, elem_classes=["left-panel"]):
             image_input = gr.Image(type="pil", label="Upload Chest X-Ray", height=260)
             gr.HTML(MODEL_LABEL_HTML)
-            model_status = gr.HTML(model_status_html(_DEFAULT_MODEL_CHOICE))
             _single_model_mode = len(MODEL_CHOICES) <= 1
+            if not _single_model_mode:
+                model_status = gr.HTML(model_status_html(_DEFAULT_MODEL_CHOICE))
             model_select = gr.Dropdown(
                 choices=MODEL_CHOICES,
                 value=_DEFAULT_MODEL_CHOICE,
@@ -1910,11 +1921,12 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
                 interactive=not _single_model_mode,
                 elem_classes=["locked-dropdown"] if _single_model_mode else [],
             )
-            model_select.change(
-                fn=model_status_html,
-                inputs=model_select,
-                outputs=model_status,
-            )
+            if not _single_model_mode:
+                model_select.change(
+                    fn=model_status_html,
+                    inputs=model_select,
+                    outputs=model_status,
+                )
             run_btn = gr.Button("🔍  Analyze X-Ray", variant="primary", size="lg")
 
             with gr.Row():
@@ -1926,25 +1938,24 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
             if _MAIN_LINK_ON:
                 gr.Button("🧠 All 7 models (with ViT) ↗", size="sm", link=MAIN_SERVER_URL, link_target="_blank")
 
-            with gr.Accordion("⚙  More Options", open=False):
+            if _single_model_mode:
                 enable_cam = gr.Checkbox(
                     label="🔥 Show Grad-CAM++ heatmap (XAI)",
                     value=False,
                 )
-                seg_note = ("The green contour is a pretrained lung segmentation model's "
-                            "predicted boundary (inference-only, no ground truth for this data)."
-                            if lung_seg.is_available() else
-                            ("Lung segmentation runs on a separate server - open it from the "
-                             "**Lung Segmentation** panel." if _SEG_LINK_ON else
-                             "Lung-boundary overlay is unavailable on this deployment "
-                             "(`torchxrayvision` not installed)."))
-                _active_label = MODEL_DISPLAY.get(_DEFAULT_MODEL_CHOICE, "EfficientNetV2-S")
-                if _single_model_mode:
-                    gr.Markdown(
-                        f"💡 Grad-CAM++ highlights the regions **{_active_label}** focuses on for its prediction.\n\n"
-                        f"🫁 {seg_note}"
+            else:
+                with gr.Accordion("⚙  More Options", open=False):
+                    enable_cam = gr.Checkbox(
+                        label="🔥 Show Grad-CAM++ heatmap (XAI)",
+                        value=False,
                     )
-                else:
+                    seg_note = ("The green contour is a pretrained lung segmentation model's "
+                                "predicted boundary (inference-only, no ground truth for this data)."
+                                if lung_seg.is_available() else
+                                ("Lung segmentation runs on a separate server - open it from the "
+                                 "**Lung Segmentation** panel." if _SEG_LINK_ON else
+                                 "Lung-boundary overlay is unavailable on this deployment "
+                                 "(`torchxrayvision` not installed)."))
                     gr.Markdown(
                         "💡 Grad-CAM++ works on a **single model only** — not the Ensemble.\n\n"
                         "CNN-family models (ResNet50/DenseNet121/EfficientNet/ConvNeXt) tend to "
@@ -1952,18 +1963,6 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
                         f"🫁 {seg_note}"
                     )
 
-            if _single_model_mode:
-                gr.Markdown(f"""
-**How to use**
-1. Upload a chest X-ray image
-2. Click **Analyze X-Ray** *(uses **{_active_label}**)*
-3. View results below
-
-> ⏳ First run ~30s (model warm-up).
-> 🔥 Heatmap is **off by default** — turn it on in **⚙ More Options**.
-> 🔬 **Grad-CAM vs ++** and 🫁 **Lung Segmentation** are separate buttons — no need to Analyze first.
-                """)
-            else:
                 gr.Markdown("""
 **How to use**
 1. Upload a chest X-ray image
