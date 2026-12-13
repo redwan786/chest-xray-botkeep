@@ -109,7 +109,8 @@ def run_quantitative_activation_analysis(models_dict, test_dataset, class_names,
 # explanation, not a claim about lesion localization accuracy — no lesion
 # ground truth is used or required here.
 def deletion_faithfulness(model, model_key, input_tensor, heatmap, target_class,
-                           n_steps: int = 10, patch_size: int = 16, baseline_value: float = 0.0):
+                           n_steps: int = 10, patch_size: int = 16, baseline_value: float = 0.0,
+                           order_override=None):
     model.eval()
     _, _, h, w = input_tensor.shape
     n_ph, n_pw = h // patch_size, w // patch_size
@@ -119,8 +120,13 @@ def deletion_faithfulness(model, model_key, input_tensor, heatmap, target_class,
         for j in range(n_pw):
             patch_scores[i, j] = heatmap[i * patch_size:(i + 1) * patch_size,
                                           j * patch_size:(j + 1) * patch_size].mean()
-    order = [tuple(p) for p in np.dstack(
-        np.unravel_index(np.argsort(-patch_scores.ravel()), patch_scores.shape))[0]]
+    if order_override is not None:
+        # Random-deletion baseline: caller supplies a patch order (e.g. a random
+        # permutation) so the SAME deletion machinery is used for both curves.
+        order = [tuple(p) for p in order_override]
+    else:
+        order = [tuple(p) for p in np.dstack(
+            np.unravel_index(np.argsort(-patch_scores.ravel()), patch_scores.shape))[0]]
     total_patches = len(order)
     step_size = max(1, total_patches // n_steps)
 
@@ -150,13 +156,23 @@ def deletion_faithfulness(model, model_key, input_tensor, heatmap, target_class,
 
 
 def run_faithfulness_analysis(models_dict, test_dataset, class_names, device,
-                               out_dir, n_samples=50, n_steps=10, seed=42, image_size=224):
+                               out_dir, n_samples=50, n_steps=10, seed=42, image_size=224,
+                               n_random_orders=5, patch_size=16):
     """Deletion-AUC per (model, sample), using each model's OWN Grad-CAM++
     heatmap and OWN predicted class — a faithfulness check of that model's
-    explanation, not a cross-model localization benchmark."""
+    explanation, not a cross-model localization benchmark.
+
+    Also computes a RANDOM-deletion baseline (same procedure, patches removed in
+    a random order, averaged over `n_random_orders` permutations). A Grad-CAM++
+    explanation is only evidence of faithfulness if its deletion-AUC is lower
+    than this baseline (paired Wilcoxon test reported in the summary)."""
+    from scipy.stats import wilcoxon
+
     rng = np.random.RandomState(seed)
     n = min(n_samples, len(test_dataset))
     indices = rng.choice(len(test_dataset), n, replace=False)
+    h = w = image_size
+    grid = [(i, j) for i in range(h // patch_size) for j in range(w // patch_size)]
 
     rows = []
     for idx in indices:
@@ -169,14 +185,39 @@ def run_faithfulness_analysis(models_dict, test_dataset, class_names, device,
                 pred = torch.argmax(model(input_tensor), dim=1).item()
             heatmap = compute_cam(model, model_key, input_tensor, method="gradcam++")
             result = deletion_faithfulness(model, model_key, input_tensor, heatmap, pred,
-                                            n_steps=n_steps)
+                                            n_steps=n_steps, patch_size=patch_size)
+            rand_aucs = []
+            for _ in range(n_random_orders):
+                perm = rng.permutation(len(grid))
+                order = [grid[k] for k in perm]
+                rand_aucs.append(deletion_faithfulness(
+                    model, model_key, input_tensor, heatmap, pred, n_steps=n_steps,
+                    patch_size=patch_size, order_override=order)["deletion_auc"])
             rows.append({"sample_index": int(idx), "model": model_key,
-                          "pred_class": class_names[pred], "deletion_auc": result["deletion_auc"]})
+                          "pred_class": class_names[pred], "deletion_auc": result["deletion_auc"],
+                          "random_deletion_auc": float(np.mean(rand_aucs))})
 
     df = pd.DataFrame(rows)
+    df["auc_gap_random_minus_cam"] = df["random_deletion_auc"] - df["deletion_auc"]
     os.makedirs(out_dir, exist_ok=True)
     df.to_csv(os.path.join(out_dir, "faithfulness_deletion_analysis.csv"), index=False)
-    summary = df.groupby("model")["deletion_auc"].agg(["mean", "std", "count"]).reset_index()
-    summary.columns = ["model", "mean_deletion_auc", "std_deletion_auc", "n_samples"]
+
+    summ_rows = []
+    for model_key, g in df.groupby("model"):
+        gap = g["auc_gap_random_minus_cam"].to_numpy()
+        try:
+            p = float(wilcoxon(g["deletion_auc"], g["random_deletion_auc"], alternative="less").pvalue)                 if np.any(gap != 0) else float("nan")
+        except ValueError:
+            p = float("nan")
+        summ_rows.append({
+            "model": model_key,
+            "mean_deletion_auc": g["deletion_auc"].mean(),
+            "std_deletion_auc": g["deletion_auc"].std(),
+            "mean_random_deletion_auc": g["random_deletion_auc"].mean(),
+            "mean_gap_random_minus_cam": gap.mean(),
+            "wilcoxon_p_cam_lower_than_random": p,
+            "n_samples": len(g),
+        })
+    summary = pd.DataFrame(summ_rows)
     summary.to_csv(os.path.join(out_dir, "faithfulness_deletion_summary.csv"), index=False)
     return df, summary

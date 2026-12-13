@@ -19,8 +19,10 @@ explanation as three explicitly distinct things, per the spec.
 """
 import cv2
 import numpy as np
+import torch
 from pytorch_grad_cam import GradCAM, GradCAMPlusPlus
 from pytorch_grad_cam.utils.image import show_cam_on_image
+from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 from scipy.ndimage import binary_fill_holes
 
 from xray.models import get_gradcam_target_layers, get_reshape_transform
@@ -38,10 +40,17 @@ def compute_cam(model, model_key: str, image_tensor, method: str = "gradcam++"):
     target_layers = get_gradcam_target_layers(model_key, model)
     reshape_transform = get_reshape_transform(model_key)
 
+    with torch.no_grad():
+        logits = model(image_tensor)
+    pred_class = int(logits.argmax(dim=1).item())
+
     cam_cls = _METHODS[method]
     cam = cam_cls(model=model, target_layers=target_layers, reshape_transform=reshape_transform)
-    grayscale_cam = cam(input_tensor=image_tensor)
-    return grayscale_cam[0]
+    grayscale_cam = cam(
+        input_tensor=image_tensor,
+        targets=[ClassifierOutputTarget(pred_class)],
+    )
+    return np.asarray(grayscale_cam[0], dtype=np.float32)
 
 
 def compute_cam_comparison(model, model_key: str, image_tensor, raw_img_np):

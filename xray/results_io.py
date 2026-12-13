@@ -149,6 +149,51 @@ def save_config_json(config_dict: dict, path: str):
         json.dump(config_dict, f, indent=2, default=_default)
 
 
+def save_split_provenance(base_path: str, splits: dict, class_names: list, audit_summary: dict,
+                         out_dir: str = None, extra: dict = None) -> dict:
+    """Persist a compact provenance record for the exact dataset split used in the run.
+
+    This is intentionally strict about train/val leakage and explicit about any
+    remaining test-side duplicates so the final manuscript can state exactly what
+    was and was not used for primary evaluation.
+    """
+    out_dir = out_dir or os.path.join(base_path, "results", "dataset")
+    os.makedirs(out_dir, exist_ok=True)
+
+    risk_counts = int(audit_summary.get("cross_split_overlap_count", 0) or 0)
+    duplicate_count = int(audit_summary.get("n_near_duplicate_images", 0) or 0)
+    if risk_counts > 0:
+        publication_state = "BLOCKED_FOR_PRIMARY_RESULTS"
+        recommendation = "Resolve train/val patient or filename leakage before any primary-model claims."
+    elif duplicate_count > 0:
+        publication_state = "ALLOWED_WITH_TEST_ONLY_DUPLICATE_DISCLOSURE"
+        recommendation = (
+            "The split is safe for training, but exact/near duplicates remain in the test set and "
+            "must be disclosed explicitly in the manuscript and reported as a secondary analysis."
+        )
+    else:
+        publication_state = "READY_FOR_PRIMARY_RESULTS"
+        recommendation = "No train/val leakage or duplicate contamination detected in the audited split."
+
+    provenance = {
+        "base_path": base_path,
+        "dataset_splits": {k: v for k, v in splits.items()},
+        "class_names": class_names,
+        "audit_summary": audit_summary,
+        "publication_status": publication_state,
+        "recommendation": recommendation,
+        "train_val_overlap_count": risk_counts,
+        "near_duplicate_count": duplicate_count,
+    }
+    if extra:
+        provenance.update(extra)
+
+    path = os.path.join(out_dir, "split_provenance.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(provenance, f, indent=2, default=str)
+    return provenance
+
+
 def save_classification_results_csv(all_results: dict, out_path: str):
     """all_results[name] = {'metrics': {...}, 'macro_f1_ci': (mean, lo, hi),
     'inference_time': float, 'n_params': int, 'n_trainable_params': int}"""

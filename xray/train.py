@@ -13,6 +13,8 @@ failure]."). Everything else about the loop (Adam over trainable params only,
 ReduceLROnPlateau, F1-based patience) is preserved.
 """
 import copy
+import os
+import random
 import time
 
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
@@ -22,7 +24,7 @@ import torch.optim as optim
 
 from xray.config import (
     DEVICE, EPOCHS, GRAD_ACCUM_STEPS, LEARNING_RATE, MIN_DELTA, PATIENCE,
-    USE_AMP, WEIGHT_DECAY,
+    LR_SCHEDULE, USE_AMP, WEIGHT_DECAY,
 )
 
 
@@ -45,6 +47,47 @@ class EarlyStopping:
         else:
             self.best_score = score
             self.counter = 0
+
+
+# ---------------------------------------------------------------------------
+# Periodic resume state (default: at most once per hour, at an epoch boundary).
+# A restart/crash then loses at most ~1 hour of one model instead of the whole
+# model. Written atomically (tmp file + os.replace) so a power loss mid-write
+# can never corrupt the previous resume file. Disable resuming with
+# THESIS_NO_RESUME=1; change the cadence with THESIS_RESUME_INTERVAL_SEC.
+# ---------------------------------------------------------------------------
+def _resume_interval_sec() -> float:
+    try:
+        return float(os.environ.get("THESIS_RESUME_INTERVAL_SEC", "3600"))
+    except ValueError:
+        return 3600.0
+
+
+def _save_resume_state(path, **state):
+    import numpy as np
+
+    state["rng"] = {
+        "torch": torch.get_rng_state(),
+        "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        "numpy": np.random.get_state(),
+        "python": random.getstate(),
+    }
+    tmp = path + ".tmp"
+    torch.save(state, tmp)
+    os.replace(tmp, path)
+
+
+def _restore_rng(rng):
+    import numpy as np
+
+    try:
+        torch.set_rng_state(rng["torch"].cpu())
+        if rng.get("cuda") is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all([t.cpu() for t in rng["cuda"]])
+        np.random.set_state(rng["numpy"])
+        random.setstate(rng["python"])
+    except Exception as e:  # RNG restore is best-effort; weights/optimizer state matter more
+        print(f"  [resume] could not restore RNG state ({type(e).__name__}); continuing")
 
 
 def _quick_metrics(y_true, y_pred):
@@ -118,9 +161,13 @@ def train_model(model, model_name, train_loader, val_loader, criterion,
         filter(lambda p: p.requires_grad, model.parameters()),
         lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY,
     )
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="max", patience=2, factor=0.5
-    )
+    if LR_SCHEDULE == "cosine":
+        # tunable alternative (default stays ReduceLROnPlateau, the original protocol)
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs), eta_min=LEARNING_RATE * 0.01)
+    else:
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode="max", patience=2, factor=0.5
+        )
     early_stopping = EarlyStopping()
     scaler = torch.cuda.amp.GradScaler(enabled=USE_AMP)
 
@@ -132,6 +179,28 @@ def train_model(model, model_name, train_loader, val_loader, criterion,
         "val_acc": [], "val_macro_f1": [],
     }
 
+    resume_path = checkpoint_path + ".resume.pt"
+    start_epoch = 0
+    last_save = time.time()
+    if os.path.exists(resume_path) and not os.environ.get("THESIS_NO_RESUME"):
+        try:
+            st = torch.load(resume_path, map_location=device, weights_only=False)
+            model.load_state_dict(st["model"])
+            optimizer.load_state_dict(st["optimizer"])
+            scheduler.load_state_dict(st["scheduler"])
+            scaler.load_state_dict(st["scaler"])
+            es = st["early_stopping"]
+            early_stopping.counter, early_stopping.best_score = es["counter"], es["best_score"]
+            early_stopping.early_stop = es["early_stop"]
+            best_val_macro_f1, best_weights = st["best_val_macro_f1"], st["best_weights"]
+            history, start_epoch = st["history"], st["epoch"]
+            _restore_rng(st["rng"])
+            print(f"  [resume] {model_name}: resuming from epoch {start_epoch + 1} "
+                  f"(best Macro-F1 so far {best_val_macro_f1:.4f})")
+        except Exception as e:
+            print(f"  [resume] {model_name}: resume file unusable ({type(e).__name__}: {e}) - training from scratch")
+            start_epoch = 0
+
     print(f"\n{'=' * 60}")
     print(f"  Model: {model_name}")
     print(f"  GPU: {torch.cuda.get_device_name(0) if device.type == 'cuda' else 'N/A (CPU)'}")
@@ -141,7 +210,9 @@ def train_model(model, model_name, train_loader, val_loader, criterion,
               f"{torch.cuda.memory_allocated(0) / (1024 ** 3):.2f} GB allocated")
     print(f"{'=' * 60}")
 
-    for epoch in range(epochs):
+    for epoch in range(start_epoch, epochs):
+        if early_stopping.early_stop:
+            break
         model.train()
         running_loss = 0.0
         optimizer.zero_grad()
@@ -190,7 +261,10 @@ def train_model(model, model_name, train_loader, val_loader, criterion,
             f"Best Macro-F1: {max(best_val_macro_f1, val_macro_f1):.4f}"
         )
 
-        scheduler.step(val_macro_f1)
+        if LR_SCHEDULE == "cosine":
+            scheduler.step()
+        else:
+            scheduler.step(val_macro_f1)
 
         if val_macro_f1 > best_val_macro_f1:
             best_val_macro_f1 = val_macro_f1
@@ -203,6 +277,20 @@ def train_model(model, model_name, train_loader, val_loader, criterion,
             print(f"  Early stopping at epoch {epoch + 1}")
             break
 
+        if time.time() - last_save >= _resume_interval_sec():
+            _save_resume_state(
+                resume_path, model=model.state_dict(), optimizer=optimizer.state_dict(),
+                scheduler=scheduler.state_dict(), scaler=scaler.state_dict(),
+                early_stopping={"counter": early_stopping.counter, "best_score": early_stopping.best_score,
+                                "early_stop": early_stopping.early_stop},
+                best_val_macro_f1=best_val_macro_f1, best_weights=best_weights,
+                history=history, epoch=epoch + 1,
+            )
+            last_save = time.time()
+            print(f"  [resume] state saved after epoch {epoch + 1} -> {resume_path}")
+
     model.load_state_dict(best_weights)
+    if os.path.exists(resume_path):
+        os.remove(resume_path)  # model finished; the .done.json marker (caller) takes over
     print(f"\n  {model_name} complete. Best Macro-F1: {best_val_macro_f1:.4f}")
     return model, history

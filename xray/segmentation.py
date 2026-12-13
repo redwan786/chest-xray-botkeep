@@ -80,8 +80,12 @@ def _get_model():
     global _MODEL
     if _MODEL is None:
         import torchxrayvision as xrv
+        import torch
         _MODEL = xrv.baseline_models.chestx_det.PSPNet()
         _MODEL.eval()
+        # Run on the GPU when available (CPU inference saturated every core and starved training).
+        if torch.cuda.is_available():
+            _MODEL = _MODEL.to("cuda")
     return _MODEL
 
 
@@ -133,6 +137,7 @@ def segment_lungs(image_np: np.ndarray, working_shape=(224, 224)) -> dict:
         ])
         img = transform(img)
         tensor = torch.from_numpy(img).unsqueeze(0).float()  # (1, 1, 512, 512)
+        tensor = tensor.to(next(model.parameters()).device)
 
         with torch.no_grad():
             output = model(tensor)

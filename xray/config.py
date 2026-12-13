@@ -8,13 +8,17 @@ through chest_xray_detection.py / predict.py / HuggingfaceDeploy/app.py separate
 import os
 import random
 
+# Headless plotting: matplotlib's default Tk backend can crash the whole process at exit on Windows
+# ("Tcl_AsyncDelete: async handler deleted by the wrong thread", exit code 0x80000003). Seen once in 5 seeds.
+os.environ.setdefault("MPLBACKEND", "Agg")
+
 import numpy as np
 import torch
 
 # ------------------------------------------------------------------
 # Reproducibility
 # ------------------------------------------------------------------
-SEED = 42
+SEED = int(os.environ.get("THESIS_SEED", "42"))
 
 
 def set_seed(seed: int = SEED, deterministic_cudnn: bool = False) -> None:
@@ -39,16 +43,24 @@ def set_seed(seed: int = SEED, deterministic_cudnn: bool = False) -> None:
 
 
 # ------------------------------------------------------------------
-# Paths â€” dataset lives outside the repo (see .gitignore); adjust BASE_PATH
-# for your machine. Structure expected: BASE_PATH/{train,val,test}/<class>/*.jpg
+# Paths — default is the dataset directory stored inside the project folder.
+# You can override this at runtime with THESIS_DATASET_DIR if you want to
+# point elsewhere on your machine. Structure expected:
+# BASE_PATH/{train,val,test}/<class>/*.jpg
 # ------------------------------------------------------------------
-BASE_PATH = r"D:\Thesis\Thesis Training-13_09_26"
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+DATASET_DIR = os.environ.get("THESIS_DATASET_DIR")
+if DATASET_DIR:
+    BASE_PATH = os.path.abspath(DATASET_DIR)
+else:
+    BASE_PATH = os.path.join(PROJECT_ROOT, "Dataset-20260925T063742Z-1-001", "Dataset")
+
 TRAIN_PATH = os.path.join(BASE_PATH, "train")
 VAL_PATH = os.path.join(BASE_PATH, "val")
 TEST_PATH = os.path.join(BASE_PATH, "test")
 
-MODELS_DIR = "models"
-RESULTS_DIR = "results"
+MODELS_DIR = os.environ.get("THESIS_MODELS_DIR", "models")
+RESULTS_DIR = os.environ.get("THESIS_RESULTS_DIR", "results")
 
 # ------------------------------------------------------------------
 # Device / hardware
@@ -71,14 +83,18 @@ GRAD_ACCUM_STEPS = 1
 # Image / training hyperparameters (unchanged from the original pipeline
 # unless noted â€” kept identical so existing checkpoints/behaviour are preserved)
 # ------------------------------------------------------------------
-IMAGE_SIZE = 224
-BATCH_SIZE = 8          # tuned for 4GB VRAM (RTX 3050 Ti); lower if you hit OOM
-EPOCHS = 20
-PATIENCE = 5
+IMAGE_SIZE = int(os.environ.get("THESIS_IMAGE_SIZE", "224"))   # CNNs only; ViT/Swin are fixed at 224
+# --- tunable training options (defaults == the original protocol; changed only via env vars by tune_search.py) ---
+LABEL_SMOOTHING = float(os.environ.get("THESIS_LABEL_SMOOTHING", "0.0"))
+LR_SCHEDULE = os.environ.get("THESIS_SCHEDULER", "plateau")        # plateau | cosine
+IMBALANCE_MODE = os.environ.get("THESIS_IMBALANCE", "both")        # both | sampler | loss
+BATCH_SIZE = int(os.environ.get("THESIS_BATCH_SIZE", "8"))         # tuned for 4GB VRAM (RTX 3050 Ti); lower if you hit OOM
+EPOCHS = int(os.environ.get("THESIS_EPOCHS", "20"))
+PATIENCE = int(os.environ.get("THESIS_PATIENCE", "5"))
 MIN_DELTA = 0.002
-LEARNING_RATE = 1e-4
-WEIGHT_DECAY = 1e-4
-NUM_WORKERS = 0         # keep 0 on Windows â€” DataLoader workers crash otherwise
+LEARNING_RATE = float(os.environ.get("THESIS_LR", "1e-4"))
+WEIGHT_DECAY = float(os.environ.get("THESIS_WD", "1e-4"))
+NUM_WORKERS = int(os.environ.get("THESIS_NUM_WORKERS", "0"))        # keep 0 on Windows â€” DataLoader workers crash otherwise
 SHOW_PLOTS = False
 
 IMAGENET_MEAN = [0.485, 0.456, 0.406]
@@ -123,7 +139,9 @@ GRADCAM_COMPARE_WITH_PLAIN = True
 # run_full_experiment.py reads these instead of hardcoding its own copies.
 # ------------------------------------------------------------------
 SEGMENTATION_CACHE_DIR = os.path.join(RESULTS_DIR, "..", "segmentation_cache")
-SEGMENTATION_CACHE_DIR = os.path.normpath(SEGMENTATION_CACHE_DIR)
+SEGMENTATION_CACHE_DIR = os.path.normpath(
+    os.environ.get("THESIS_SEG_CACHE_DIR") or SEGMENTATION_CACHE_DIR
+)
 
 # Temperature scaling (Phase 7) â€” fit on validation logits only, applied to
 # (and only evaluated on) the untouched test set. Off by default because it
@@ -136,7 +154,7 @@ ABLATION_IMBALANCE_STRATEGIES = ["baseline", "class_weighted", "sampler_and_weig
 
 # Robustness perturbations (Phase 14) â€” realistic, mild, medically plausible
 # only. Off by default (it's an optional experiment per the brief).
-ROBUSTNESS_ENABLED = False
+ROBUSTNESS_ENABLED = True
 ROBUSTNESS_PERTURBATIONS = {
     "brightness_up": {"type": "brightness", "factor": 1.15},
     "brightness_down": {"type": "brightness", "factor": 0.85},

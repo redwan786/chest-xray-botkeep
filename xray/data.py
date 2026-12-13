@@ -16,7 +16,7 @@ from PIL import Image, UnidentifiedImageError
 from torch.utils.data import WeightedRandomSampler
 from torchvision import datasets, transforms
 
-from xray.config import IMAGENET_MEAN, IMAGENET_STD
+from xray.config import IMAGENET_MEAN, IMAGENET_STD, IMAGE_SIZE
 
 # ============================================================
 # Transforms — unchanged from the original pipeline.
@@ -26,8 +26,8 @@ from xray.config import IMAGENET_MEAN, IMAGENET_STD
 # preprocessing variant exists to compare against).
 # ============================================================
 train_transform = transforms.Compose([
-    transforms.Resize((256, 256)),
-    transforms.RandomResizedCrop(224),
+    transforms.Resize((round(IMAGE_SIZE * 256 / 224),) * 2),   # 256 for the default 224
+    transforms.RandomResizedCrop(IMAGE_SIZE),
     transforms.RandomHorizontalFlip(),
     transforms.RandomRotation(15),
     transforms.ColorJitter(brightness=0.3, contrast=0.3),
@@ -38,7 +38,7 @@ train_transform = transforms.Compose([
 ])
 
 val_test_transform = transforms.Compose([
-    transforms.Resize((224, 224)),
+    transforms.Resize((IMAGE_SIZE, IMAGE_SIZE)),
     transforms.ToTensor(),
     transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
 ])
@@ -74,13 +74,13 @@ def build_imbalance_handling(train_data, device):
 # Phase 2 — Automatic dataset audit
 # ============================================================
 IMG_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp")
-# Best-effort heuristic for the Kermany/Mooney pneumonia+normal filename
-# convention ("person12_bacteria_45.jpeg", "person12_virus_45.jpeg"). This is
-# NOT a general patient-ID field — it only matches filenames following that
-# specific convention, and other classes (e.g. COVID-19/TB, likely sourced
-# from different public datasets) will simply not match. Reported as a
+# Best-effort heuristic for the commonly used chest-X-ray filename patterns:
+# - "person12_bacteria_45.jpeg", "person12_virus_45.jpeg"
+# - "patient_001_img_1.png", "patient_001_img_2.png"
+# This is NOT a general patient-ID field — it only matches these common
+# conventions and other datasets/classes may not follow them. Reported as a
 # heuristic, partial signal only — never as a definitive leakage guarantee.
-_PERSON_ID_RE = re.compile(r"(person\d+)", re.IGNORECASE)
+_PERSON_ID_RE = re.compile(r"(?:person|patient)[_-]?\d+", re.IGNORECASE)
 
 
 def _average_hash(path: str, hash_size: int = 8):
@@ -106,6 +106,32 @@ def _iter_images(split_path: str, class_names):
                 yield cls, os.path.join(cls_dir, fname), fname
 
 
+def assert_split_is_safe_for_training(audit_summary: dict, *, allow_test_duplicates: bool = False) -> None:
+    """Primary-result guardrail: train/validation leakage is never acceptable.
+
+    We keep the audit warnings for any duplicate across the full dataset, but the
+    actual gate is on train/val patient or file-level overlap. Remaining test-side
+    duplicates can still be reported in the manuscript as a secondary-analysis caveat
+    when explicitly permitted.
+    """
+    if not isinstance(audit_summary, dict):
+        raise TypeError("audit_summary must be a dict from audit_dataset().")
+
+    cross_split_overlap_count = int(audit_summary.get("cross_split_overlap_count", 0) or 0)
+    if cross_split_overlap_count > 0:
+        raise ValueError(
+            "Dataset audit found patient-level leakage across the train/val/test splits. "
+            "Primary training is not permitted until this is resolved."
+        )
+
+    if not allow_test_duplicates and int(audit_summary.get("n_near_duplicate_images", 0) or 0) > 0:
+        raise ValueError(
+            "Dataset audit found exact/near duplicates in the split inventory. "
+            "Set allow_test_duplicates=True only if the duplicates are confined to the "
+            "test set and are being reported explicitly as a secondary-analysis caveat."
+        )
+
+
 def audit_dataset(splits: dict, class_names, out_dir: str, hash_duplicates: bool = True):
     """splits: {'train': path, 'val': path, 'test': path}.
 
@@ -122,6 +148,22 @@ def audit_dataset(splits: dict, class_names, out_dir: str, hash_duplicates: bool
 
     for split_name, split_path in splits.items():
         for cls, fpath, fname in _iter_images(split_path, class_names):
+            # Keep patient/person heuristic independent of whether the file is a
+            # valid image; malformed files may still reveal cross-split leakage.
+            m = _PERSON_ID_RE.search(fname)
+            if m:
+                person_ids_by_split[split_name].add(m.group(0).lower())
+
+            file_hash = None
+            if hash_duplicates:
+                try:
+                    with open(fpath, "rb") as fh:
+                        raw_bytes = fh.read()
+                    if raw_bytes:
+                        file_hash = hashlib.sha256(raw_bytes).hexdigest()
+                except Exception:
+                    file_hash = None
+
             try:
                 with Image.open(fpath) as im:
                     im.verify()
@@ -130,6 +172,8 @@ def audit_dataset(splits: dict, class_names, out_dir: str, hash_duplicates: bool
                     mode = im.mode
             except (UnidentifiedImageError, OSError, ValueError) as e:
                 corrupted.append({"split": split_name, "class": cls, "path": fpath, "error": str(e)})
+                if file_hash is not None:
+                    hashes[file_hash].append((split_name, cls, fpath))
                 continue
 
             rows.append({
@@ -137,16 +181,13 @@ def audit_dataset(splits: dict, class_names, out_dir: str, hash_duplicates: bool
                 "width": w, "height": h, "mode": mode,
             })
 
-            m = _PERSON_ID_RE.search(fname)
-            if m:
-                person_ids_by_split[split_name].add(m.group(1).lower())
-
             if hash_duplicates:
                 try:
-                    h_ = _average_hash(fpath)
-                    hashes[h_].append((split_name, cls, fpath))
+                    digest = _average_hash(fpath)
+                    hashes[digest].append((split_name, cls, fpath))
                 except Exception:
-                    pass
+                    if file_hash is not None:
+                        hashes[file_hash].append((split_name, cls, fpath))
 
     df = pd.DataFrame(rows)
     df.to_csv(os.path.join(out_dir, "image_inventory.csv"), index=False)
@@ -180,21 +221,29 @@ def audit_dataset(splits: dict, class_names, out_dir: str, hash_duplicates: bool
     # patient-level leakage: heuristic filename-based overlap across splits,
     # explicitly reported as partial/heuristic (see _PERSON_ID_RE docstring above)
     overlap_report = {}
+    cross_split_overlap_count = 0
     split_names = list(splits.keys())
     for i in range(len(split_names)):
         for j in range(i + 1, len(split_names)):
             a, b = split_names[i], split_names[j]
             overlap = person_ids_by_split[a] & person_ids_by_split[b]
             overlap_report[f"{a}_vs_{b}_overlap_count"] = len(overlap)
+            cross_split_overlap_count += len(overlap)
 
     coverage = {
         split: len(ids) for split, ids in person_ids_by_split.items()
     }
 
+    possible_leakage_risk = (
+        cross_split_overlap_count > 0 or len(dup_df) > 0
+    )
+
     summary = {
         "n_images_ok": len(df),
         "n_corrupted": len(corrupted_df),
         "n_near_duplicate_images": len(dup_df),
+        "cross_split_overlap_count": cross_split_overlap_count,
+        "possible_leakage_risk": possible_leakage_risk,
         "patient_id_heuristic_matches_per_split": coverage,
         "patient_id_heuristic_cross_split_overlap": overlap_report,
         "patient_level_leakage_verification": (

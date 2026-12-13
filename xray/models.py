@@ -189,6 +189,12 @@ def transformer_reshape_transform(tensor, height=None, width=None):
     dropped) and the Swin case (N = H*W, no class token) by falling back to
     a square grid inferred from the token count when height/width aren't given.
     """
+    if tensor.dim() == 4:
+        # timm >= 0.9 Swin blocks emit channel-last feature maps (B, H, W, C): convert to (B, C, H, W).
+        # (Previously returned unchanged, so Grad-CAM averaged over the wrong axis -> near-zero Swin CAMs.)
+        if tensor.shape[1] == tensor.shape[2] and tensor.shape[3] != tensor.shape[1]:
+            return tensor.permute(0, 3, 1, 2)
+        return tensor
     if tensor.dim() != 3:
         return tensor
     b, n, c = tensor.shape
