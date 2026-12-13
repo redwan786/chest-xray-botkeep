@@ -1,0 +1,10 @@
+.env
+.botkeep/
+.cache/
+.config/
+.local/
+models/
+pylibs/
+tmp/
+__pycache__/
+*.pyc

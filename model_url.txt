@@ -1,0 +1,1 @@
+https://huggingface.co/meredwanhossen/chest-xray-convnext/resolve/main/best_convnext.pth
