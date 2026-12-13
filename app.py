@@ -12,9 +12,9 @@ import sys
 # Each value can also be set from Botkeep's Environment tab (same names).
 # =============================================================================
 SEG_SERVER = True
-EXCLUDE_MODELS = "ViT"
+EXCLUDE_MODELS = "ResNet50,EfficientNet,DenseNet,ViT,ConvNeXt,Swin"
 SEG_SERVER_URL = ""
-MAIN_SERVER_URL = "https://chest-xray2.redwan007.dpdns.org/"
+MAIN_SERVER_URL = ""
 # -----------------------------------------------------------------------------
 if os.environ.get("SEG_SERVER", "").strip() in ("0", "1"):
     SEG_SERVER = os.environ["SEG_SERVER"].strip() == "1"
@@ -907,6 +907,14 @@ input[role="combobox"] {
     caret-color: transparent !important;
     user-select: none !important;
 }
+.locked-dropdown,
+.locked-dropdown * {
+    cursor: default !important;
+    pointer-events: none !important;
+}
+.locked-dropdown svg {
+    display: none !important;
+}
 
 /* ── Header ── */
 .app-header {
@@ -1345,9 +1353,9 @@ HEADER_HTML = """
 </div>
 """
 
-MODEL_LABEL_HTML = """
+MODEL_LABEL_HTML = f"""
 <div class="best-note">
-    SELECT MODEL
+    {"ACTIVE MODEL" if len(LOADED_MODELS) == 1 else "SELECT MODEL"}
 </div>
 """
 
@@ -1429,9 +1437,14 @@ def model_status_html(model_key):
         """
 
     selected_label = MODEL_DISPLAY.get(model_key, model_key)
-    trained_list = ", ".join(_DISPLAY_NAME.get(k, k) for k in LOADED_MODELS)
-    note = (f"Weighted Ensemble combines every loaded base model ({trained_list}) using "
-            f"validation-derived weights — it is not itself a trained architecture.")
+    if len(LOADED_MODELS) == 1:
+        note = (f"This app runs exclusively with {selected_label} (top-performing single "
+                f"architecture by Macro-F1), paired with Grad-CAM++ explainability and "
+                f"pretrained lung segmentation.")
+    else:
+        trained_list = ", ".join(_DISPLAY_NAME.get(k, k) for k in LOADED_MODELS)
+        note = (f"Weighted Ensemble combines every loaded base model ({trained_list}) using "
+                f"validation-derived weights — it is not itself a trained architecture.")
     best_row = max(_metrics_table_rows() or [], key=lambda r: (r[1] if r[1] is not None else -1),
                    default=None)
     best_line = (f"★ Best (Macro-F1): {best_row[0]} — {best_row[1] * 100:.1f}%"
@@ -1590,6 +1603,7 @@ INIT_JS = """
             inp.addEventListener('drop',        (e) => { e.preventDefault(); e.stopImmediatePropagation(); inp.value = last; }, true);
         });
         document.querySelectorAll('.gr-dropdown,.gr-dropdown *,.choices,.choices *').forEach(el => {
+            if (el.closest('.locked-dropdown')) return;
             el.style.cursor = 'pointer';
         });
     };
@@ -1886,13 +1900,15 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
             image_input = gr.Image(type="pil", label="Upload Chest X-Ray", height=260)
             gr.HTML(MODEL_LABEL_HTML)
             model_status = gr.HTML(model_status_html(_DEFAULT_MODEL_CHOICE))
+            _single_model_mode = len(MODEL_CHOICES) <= 1
             model_select = gr.Dropdown(
                 choices=MODEL_CHOICES,
                 value=_DEFAULT_MODEL_CHOICE,
                 show_label=False,
                 allow_custom_value=False,
                 filterable=False,
-                interactive=True,
+                interactive=not _single_model_mode,
+                elem_classes=["locked-dropdown"] if _single_model_mode else [],
             )
             model_select.change(
                 fn=model_status_html,
@@ -1922,14 +1938,33 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
                              "**Lung Segmentation** panel." if _SEG_LINK_ON else
                              "Lung-boundary overlay is unavailable on this deployment "
                              "(`torchxrayvision` not installed)."))
-                gr.Markdown(
-                    "💡 Grad-CAM++ works on a **single model only** — not the Ensemble.\n\n"
-                    "CNN-family models (ResNet50/DenseNet121/EfficientNet/ConvNeXt) tend to "
-                    "localize more sharply than transformer models (ViT/Swin).\n\n"
-                    f"🫁 {seg_note}"
-                )
+                _active_label = MODEL_DISPLAY.get(_DEFAULT_MODEL_CHOICE, "EfficientNetV2-S")
+                if _single_model_mode:
+                    gr.Markdown(
+                        f"💡 Grad-CAM++ highlights the regions **{_active_label}** focuses on for its prediction.\n\n"
+                        f"🫁 {seg_note}"
+                    )
+                else:
+                    gr.Markdown(
+                        "💡 Grad-CAM++ works on a **single model only** — not the Ensemble.\n\n"
+                        "CNN-family models (ResNet50/DenseNet121/EfficientNet/ConvNeXt) tend to "
+                        "localize more sharply than transformer models (ViT/Swin).\n\n"
+                        f"🫁 {seg_note}"
+                    )
 
-            gr.Markdown("""
+            if _single_model_mode:
+                gr.Markdown(f"""
+**How to use**
+1. Upload a chest X-ray image
+2. Click **Analyze X-Ray** *(uses **{_active_label}**)*
+3. View results below
+
+> ⏳ First run ~30s (model warm-up).
+> 🔥 Heatmap is **off by default** — turn it on in **⚙ More Options**.
+> 🔬 **Grad-CAM vs ++** and 🫁 **Lung Segmentation** are separate buttons — no need to Analyze first.
+                """)
+            else:
+                gr.Markdown("""
 **How to use**
 1. Upload a chest X-ray image
 2. Select model (★ Ensemble = best)
@@ -1939,7 +1974,7 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
 > ⏳ First run ~30s (model loading).
 > 🔥 Heatmap is **off by default** — turn it on in **⚙ More Options** (single model only).
 > 🔬 **Grad-CAM vs ++** and 🫁 **Lung Segmentation** are separate buttons — no need to Analyze first.
-            """)
+                """)
 
         # ── RIGHT / RESULTS ─────────────────────────────────────
         with gr.Column(scale=2, min_width=0, elem_classes=["results-column"]):
@@ -1971,17 +2006,25 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
     with gr.Accordion("📈 Model Performance Metrics", open=False):
         gr.HTML(METRICS_HTML)
         _loaded_names = " · ".join(_DISPLAY_NAME.get(k, k) for k in LOADED_MODELS) or "none loaded"
-        _excl_note = ("\n> **Not loaded on this server** — "
-                      + ", ".join(_DISPLAY_NAME.get(k, k) for k in MODEL_REGISTRY if _is_excluded(k))
-                      + " (memory limit). The table above shows the full-study results."
-                      ) if _EXCLUDED else ""
-        gr.Markdown(f"""
+        if len(LOADED_MODELS) == 1:
+            gr.Markdown(f"""
+> **Active model** — {_loaded_names}
+> **Primary metric** — Macro-F1 (not accuracy) — see chest_xray_detection.py
+> **Evaluation** — 95% bootstrap CI, n=1000
+> ⚠️ *AI-assisted research output only — not a certified medical device.*
+            """)
+        else:
+            _excl_note = ("\n> **Not loaded on this server** — "
+                          + ", ".join(_DISPLAY_NAME.get(k, k) for k in MODEL_REGISTRY if _is_excluded(k))
+                          + " (memory limit). The table above shows the full-study results."
+                          ) if _EXCLUDED else ""
+            gr.Markdown(f"""
 > **Models loaded** — {_loaded_names}{_excl_note}
 > **Primary metric** — Macro-F1 (not accuracy) — see chest_xray_detection.py
 > **Ensemble** — Weighted average (validation-set weights only, no test leakage)
 > **Evaluation** — 95% bootstrap CI, n=1000
 > ⚠️ *AI-assisted research output only — not a certified medical device.*
-        """)
+            """)
 
     # Grad-CAM toggle OFF → পুরো Grad-CAM XAI প্যানেল লুকাও; ON → দেখাও
     enable_cam.change(
