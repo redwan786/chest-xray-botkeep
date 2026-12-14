@@ -233,6 +233,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
+import threading
+_PLOT_LOCK = threading.Lock()
 from matplotlib import font_manager as _fm
 
 def _register_matplotlib_fonts():
@@ -616,7 +618,7 @@ def _build_gradcam_preview_html():
 <div class="svg-preview-shell">
     <div class="svg-preview-hdr">
         <span class="svg-preview-pill">Illustrative SVG Preview</span>
-        <span class="svg-preview-sub">Upload an X-Ray (or pick a sample) for live Grad-CAM++ localization</span>
+        <span class="svg-preview-sub">Upload a chest X-Ray for live Grad-CAM++ localization</span>
     </div>
     <div class="svg-preview-grid cols-2">
         <div class="svg-panel-card">
@@ -789,6 +791,143 @@ _EMPTY_CMP_HTML = _build_cmp_preview_html()
 _EMPTY_SEG_HTML = _build_seg_preview_html()
 _EMPTY_PROB_HTML = _build_prob_preview_html()
 _EMPTY_BREAKDOWN_HTML = _build_breakdown_preview_html()
+
+
+def _pil_to_data_uri(img_rgb, max_side=280):
+    """Fast (<2ms) inline JPEG data URI for displaying the uploaded original X-ray inside ready cards."""
+    import base64, io as _io
+    try:
+        im = img_rgb.copy()
+        im.thumbnail((max_side, max_side), Image.LANCZOS)
+        buf = _io.BytesIO()
+        im.save(buf, format="JPEG", quality=84, optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return f"data:image/jpeg;base64,{b64}"
+    except Exception:
+        return ""
+
+
+def _loading_card_html(title, subtitle, compact=False):
+    """Crisp clinical scanning/loading animation shown while uploading, predicting, or generating XAI."""
+    import html as _html
+    cls = "cxr-loader-card is-compact" if compact else "cxr-loader-card"
+    return f"""
+<div class="{cls}" role="status" aria-live="polite">
+    <div class="cxr-loader-ring" aria-hidden="true">
+        <span class="cxr-ring-outer"></span>
+        <span class="cxr-ring-inner"></span>
+        <span class="cxr-ring-dot"></span>
+    </div>
+    <div class="cxr-loader-title">{_html.escape(title)}</div>
+    <div class="cxr-loader-sub">{_html.escape(subtitle)}</div>
+    <div class="cxr-loader-bar" aria-hidden="true"><span></span></div>
+</div>
+"""
+
+
+def _build_gradcam_ready_html(img_uri, pred="", conf=0.0):
+    """Shows the uploaded original X-ray in Grad-CAM++ XAI panel before the heatmap toggle is enabled."""
+    import html as _html
+    badge = f"Original X-Ray &middot; {_html.escape(pred)} {conf*100:.1f}%" if pred else "Original X-Ray"
+    orig_media = (
+        f'<img src="{img_uri}" alt="Uploaded Chest X-Ray" class="ready-xray-img" />'
+        if img_uri else _radiograph_svg("gcamr1")
+    )
+    return f"""
+<div class="svg-preview-shell">
+    <div class="svg-preview-hdr">
+        <span class="svg-preview-pill ready-pill">Original X-Ray Loaded</span>
+        <span class="svg-preview-sub">Check <b>🔥 Show Grad-CAM++ heatmap (XAI)</b> on the left panel to generate live overlay</span>
+    </div>
+    <div class="svg-preview-grid cols-2">
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{orig_media}<span class="svg-tag-bl accent">{badge}</span></div>
+            <div class="svg-panel-cap">Uploaded frontal chest radiograph</div>
+        </div>
+        <div class="svg-panel-card ready-await-card">
+            <div class="ready-await-inner">
+                <div class="ready-await-icon" aria-hidden="true">🔥</div>
+                <div class="ready-await-title">Grad-CAM++ Heatmap Ready</div>
+                <div class="ready-await-desc">Toggle <b>Show Grad-CAM++ heatmap (XAI)</b> to compute saliency map, lung contour &amp; peak activation box.</div>
+            </div>
+        </div>
+    </div>
+</div>
+"""
+
+
+def _build_cmp_ready_html(img_uri, pred="", conf=0.0):
+    """Shows the uploaded original X-ray in Grad-CAM vs Grad-CAM++ section until the user clicks Compare."""
+    import html as _html
+    badge = f"Original X-Ray &middot; {_html.escape(pred)} {conf*100:.1f}%" if pred else "Original X-Ray"
+    orig_media = (
+        f'<img src="{img_uri}" alt="Uploaded Chest X-Ray" class="ready-xray-img" />'
+        if img_uri else _radiograph_svg("cmpr1")
+    )
+    return f"""
+<div class="svg-preview-shell">
+    <div class="svg-preview-hdr">
+        <span class="svg-preview-pill ready-pill">Original X-Ray Loaded</span>
+        <span class="svg-preview-sub">Click <b>🔬 Grad-CAM vs ++</b> on the left panel to compare live heatmaps</span>
+    </div>
+    <div class="svg-preview-grid cols-3">
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{orig_media}<span class="svg-tag-bl accent">{badge}</span></div>
+            <div class="svg-panel-cap">Uploaded chest radiograph</div>
+        </div>
+        <div class="svg-panel-card ready-await-card">
+            <div class="ready-await-inner">
+                <div class="ready-await-icon" aria-hidden="true">🎯</div>
+                <div class="ready-await-title">Grad-CAM (Baseline)</div>
+                <div class="ready-await-desc">Click <b>Grad-CAM vs ++</b> to compute baseline spatial attention.</div>
+            </div>
+        </div>
+        <div class="svg-panel-card ready-await-card">
+            <div class="ready-await-inner">
+                <div class="ready-await-icon" aria-hidden="true">🔬</div>
+                <div class="ready-await-title">Grad-CAM++ (Primary)</div>
+                <div class="ready-await-desc">Side-by-side sharper multi-region localization &amp; extent metrics.</div>
+            </div>
+        </div>
+    </div>
+</div>
+"""
+
+
+def _build_seg_ready_html(img_uri):
+    """Shows the uploaded original X-ray in Lung Segmentation section until the user clicks Lung Segmentation."""
+    orig_media = (
+        f'<img src="{img_uri}" alt="Uploaded Chest X-Ray" class="ready-xray-img" />'
+        if img_uri else _radiograph_svg("segr1")
+    )
+    return f"""
+<div class="svg-preview-shell">
+    <div class="svg-preview-hdr">
+        <span class="svg-preview-pill ready-pill">Original X-Ray Loaded</span>
+        <span class="svg-preview-sub">Click <b>🫁 Lung Segmentation</b> on the left panel to run pretrained PSPNet</span>
+    </div>
+    <div class="svg-preview-grid cols-3">
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{orig_media}<span class="svg-tag-bl accent">Original X-Ray</span></div>
+            <div class="svg-panel-cap">Uploaded chest radiograph</div>
+        </div>
+        <div class="svg-panel-card ready-await-card">
+            <div class="ready-await-inner">
+                <div class="ready-await-icon" aria-hidden="true">🫁</div>
+                <div class="ready-await-title">Predicted Lung Mask</div>
+                <div class="ready-await-desc">Click <b>Lung Segmentation</b> to infer anatomical lung boundaries.</div>
+            </div>
+        </div>
+        <div class="svg-panel-card ready-await-card">
+            <div class="ready-await-inner">
+                <div class="ready-await-icon" aria-hidden="true">✂️</div>
+                <div class="ready-await-title">Lung-ROI Crop</div>
+                <div class="ready-await-desc">Automatic thoracic lung region bounding-box crop.</div>
+            </div>
+        </div>
+    </div>
+</div>
+"""
 
 _CLASS_SUMMARY = {
     "NORMAL": (
@@ -981,103 +1120,180 @@ def _html_breakdown(per_model, single=False):
     """
 
 
-def _load_demo_xray():
-    """Load a genuine bundled thesis chest radiograph for 1-click live demo testing."""
-    candidates = [
-        os.path.join(_BASE, "assets", "samples", "sample_covid19.jpg"),
-        os.path.join(_BASE, "assets", "thesis_xray_input.jpg"),
-    ]
-    for path in candidates:
-        if os.path.exists(path):
-            try:
-                with Image.open(path) as im:
-                    return im.convert("RGB").copy()
-            except Exception as e:
-                print(f"Demo X-ray load err ({path}): {e}", flush=True)
-    return None
-
-
-def run_inference(image, model_choice, enable_cam=False):
-    plt.close("all")
-    if image is None:
-        return (
-            gr.update(value=None, visible=False),   # gradcam_out
-            gr.update(visible=True),                # gradcam_preview (SVG)
-            _EMPTY_PROB_HTML,                       # prob_out (SVG)
-            _WELCOME_REPORT_HTML,                   # result_out (SVG)
-            _EMPTY_BREAKDOWN_HTML,                  # breakdown_out (SVG)
-            gr.update(value=None, visible=False),   # cmp_out
-            gr.update(visible=True),                # cmp_preview (SVG)
-            gr.update(value=None, visible=False),   # seg_out
-            gr.update(visible=True),                # seg_preview (SVG)
-        )
-
-    img_rgb = image.convert("RGB")
-    raw_np  = np.array(img_rgb.resize((224,224))) / 255.0
-    inp     = transform(img_rgb).unsqueeze(0).to(DEVICE)
-    use_ens = (model_choice == "Weighted Ensemble")
-
-    cam_img = activation = lung_mask = None
-
-    if model_choice == "no-model":
-        msg = "No model is available yet. Train or restore the checkpoint files to enable inference."
-        return (
-            gr.update(value=None, visible=False), gr.update(visible=True),
-            _EMPTY_PROB_HTML, f'<div class="report-card">{msg}</div>', _EMPTY_BREAKDOWN_HTML,
-            gr.update(value=None, visible=False), gr.update(visible=True),
-            gr.update(value=None, visible=False), gr.update(visible=True),
-        )
-
-    if use_ens:
-        all_w, per = [], {}
-        for mn, mdl in LOADED_MODELS.items():
-            _, pr = predict_single(mdl, inp)
-            all_w.append(pr * ENSEMBLE_WEIGHTS.get(mn, 1.0 / len(LOADED_MODELS)))
-            per[mn] = pr
-        avg = np.sum(all_w, 0); avg /= avg.sum()
-        pred_c, conf = int(np.argmax(avg)), float(np.max(avg))
-        used = "Weighted Ensemble"
-    else:
-        mdl = LOADED_MODELS.get(model_choice)
-        if mdl is None:
-            return (
-                gr.update(value=None, visible=False), gr.update(visible=True),
-                _EMPTY_PROB_HTML, f'<div class="report-card">{model_choice} not loaded.</div>',
-                _EMPTY_BREAKDOWN_HTML,
-                gr.update(value=None, visible=False), gr.update(visible=True),
-                gr.update(value=None, visible=False), gr.update(visible=True),
-                )
-        pred_c, avg = predict_single(mdl, inp)
-        conf = float(avg[pred_c])
-        per  = {model_choice: avg}
-        used = model_choice
-        # Grad-CAM++ only computed when explicitly toggled on
-        if enable_cam:
-            cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
-
-    pred = CLASS_NAMES[pred_c]
-
-    if not enable_cam:
-        gf_upd = gr.update(value=None, visible=False)
-        gp_upd = gr.update(visible=True)
-    elif use_ens:
-        gf_upd = gr.update(
-            value=_blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap."),
-            visible=True,
-        )
-        gp_upd = gr.update(visible=False)
-    else:
-        gf_upd = gr.update(value=_fig_gradcam(raw_np, cam_img, pred, conf, used, activation, lung_mask), visible=True)
-        gp_upd = gr.update(visible=False)
-
-    pf = _html_prob(avg, used)
-    bf = _html_breakdown(per, single=(not use_ens))
-    md = _build_md(pred, conf, avg, used, activation, per if use_ens else None)
+def _controls_state(locked=False, busy=""):
+    """Return consistent interactive updates for (run_btn, cmp_btn, seg_btn, enable_cam)."""
+    run_lbl = "⏳  Analyzing X-Ray..." if (locked and busy == "analyze") else "🔍  Analyze X-Ray"
+    cmp_lbl = "⏳  Comparing CAM..." if (locked and busy == "compare") else "🔬  Grad-CAM vs ++"
+    seg_base = "🫁  Lung Segmentation ↗" if _SEG_LINK_ON else "🫁  Lung Segmentation"
+    seg_lbl = "⏳  Segmenting Lungs..." if (locked and busy == "seg") else seg_base
     return (
-        gf_upd, gp_upd, pf, md, bf,
-        gr.update(value=None, visible=False), gr.update(visible=True),
-        gr.update(value=None, visible=False), gr.update(visible=True),
+        gr.update(interactive=not locked, value=run_lbl),
+        gr.update(interactive=not locked, value=cmp_lbl),
+        gr.update(interactive=not locked, value=seg_lbl),
+        gr.update(interactive=not locked),
     )
+
+
+def run_inference(image, model_choice=None, enable_cam=False):
+    """Generator: immediately locks buttons & shows clinical loading animation, then yields live results + original X-ray ready panels."""
+    model_choice = model_choice or _DEFAULT_MODEL_CHOICE
+    unlocked = _controls_state(locked=False)
+
+    if image is None:
+        with _PLOT_LOCK:
+            plt.close("all")
+        yield (
+            gr.update(visible=True, open=False),                # gradcam_section
+            gr.update(value=None, visible=False),               # gradcam_out
+            gr.update(value=_EMPTY_GRADCAM_HTML, visible=True), # gradcam_preview (SVG)
+            _EMPTY_PROB_HTML,                                   # prob_out (SVG)
+            _WELCOME_REPORT_HTML,                               # result_out (SVG)
+            _EMPTY_BREAKDOWN_HTML,                              # breakdown_out (SVG)
+            gr.update(value=None, visible=False),               # cmp_out
+            gr.update(value=_EMPTY_CMP_HTML, visible=True),     # cmp_preview (SVG)
+            gr.update(value=None, visible=False),               # seg_out
+            gr.update(value=_EMPTY_SEG_HTML, visible=True),     # seg_preview (SVG)
+            *unlocked,
+        )
+        return
+
+    # Step 1: Immediate loading state — disable buttons & show smooth clinical scanning cards
+    locked = _controls_state(locked=True, busy="analyze")
+    gcam_sec_loading = gr.update(visible=True, open=True) if enable_cam else gr.update(visible=True, open=False)
+    gcam_prev_loading = (
+        gr.update(value=_loading_card_html("Generating Grad-CAM++ Heatmap...", "Computing class-discriminative saliency map & lung overlap", compact=True), visible=True)
+        if enable_cam else gr.update()
+    )
+    yield (
+        gcam_sec_loading,
+        gr.update(value=None, visible=False),
+        gcam_prev_loading,
+        _loading_card_html("Computing Class Probabilities...", "Evaluating 4-class softmax distribution", compact=True),
+        _loading_card_html("Analyzing Chest X-Ray...", "Running EfficientNetV2-S deep learning diagnostic screening"),
+        _loading_card_html("Building Model Breakdown...", "Preparing score cards & radar profile", compact=True),
+        gr.update(value=None, visible=False),
+        gr.update(),
+        gr.update(value=None, visible=False),
+        gr.update(),
+        *locked,
+    )
+
+    try:
+        with _PLOT_LOCK:
+            plt.close("all")
+
+        img_rgb = image.convert("RGB")
+        img_uri = _pil_to_data_uri(img_rgb, max_side=280)
+        raw_np  = np.array(img_rgb.resize((224, 224))) / 255.0
+        inp     = transform(img_rgb).unsqueeze(0).to(DEVICE)
+        use_ens = (model_choice == "Weighted Ensemble")
+
+        cam_img = activation = lung_mask = None
+
+        if model_choice == "no-model":
+            msg = "No model is available yet. Train or restore the checkpoint files to enable inference."
+            yield (
+                gr.update(visible=True, open=False),
+                gr.update(value=None, visible=False),
+                gr.update(value=_build_gradcam_ready_html(img_uri), visible=True),
+                _EMPTY_PROB_HTML,
+                f'<div class="report-card">{msg}</div>',
+                _EMPTY_BREAKDOWN_HTML,
+                gr.update(value=None, visible=False),
+                gr.update(value=_build_cmp_ready_html(img_uri), visible=True),
+                gr.update(value=None, visible=False),
+                gr.update(value=_build_seg_ready_html(img_uri), visible=True),
+                *unlocked,
+            )
+            return
+
+        if use_ens:
+            all_w, per = [], {}
+            for mn, mdl in LOADED_MODELS.items():
+                _, pr = predict_single(mdl, inp)
+                all_w.append(pr * ENSEMBLE_WEIGHTS.get(mn, 1.0 / len(LOADED_MODELS)))
+                per[mn] = pr
+            avg = np.sum(all_w, 0); avg /= avg.sum()
+            pred_c, conf = int(np.argmax(avg)), float(np.max(avg))
+            used = "Weighted Ensemble"
+        else:
+            mdl = LOADED_MODELS.get(model_choice)
+            if mdl is None:
+                yield (
+                    gr.update(visible=True, open=False),
+                    gr.update(value=None, visible=False),
+                    gr.update(value=_build_gradcam_ready_html(img_uri), visible=True),
+                    _EMPTY_PROB_HTML,
+                    f'<div class="report-card">{model_choice} not loaded.</div>',
+                    _EMPTY_BREAKDOWN_HTML,
+                    gr.update(value=None, visible=False),
+                    gr.update(value=_build_cmp_ready_html(img_uri), visible=True),
+                    gr.update(value=None, visible=False),
+                    gr.update(value=_build_seg_ready_html(img_uri), visible=True),
+                    *unlocked,
+                )
+                return
+            pred_c, avg = predict_single(mdl, inp)
+            conf = float(avg[pred_c])
+            per  = {model_choice: avg}
+            used = model_choice
+            if enable_cam:
+                cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
+
+        pred = CLASS_NAMES[pred_c]
+
+        if not enable_cam:
+            gsec_upd = gr.update(visible=True, open=False)
+            gf_upd   = gr.update(value=None, visible=False)
+            gp_upd   = gr.update(value=_build_gradcam_ready_html(img_uri, pred, conf), visible=True)
+        elif use_ens:
+            with _PLOT_LOCK:
+                bf_fig = _blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap.")
+            gsec_upd = gr.update(visible=True, open=True)
+            gf_upd   = gr.update(value=bf_fig, visible=True)
+            gp_upd   = gr.update(visible=False)
+        else:
+            with _PLOT_LOCK:
+                gc_fig = _fig_gradcam(raw_np, cam_img, pred, conf, used, activation, lung_mask)
+            gsec_upd = gr.update(visible=True, open=True)
+            gf_upd   = gr.update(value=gc_fig, visible=True)
+            gp_upd   = gr.update(visible=False)
+
+        pf = _html_prob(avg, used)
+        bf = _html_breakdown(per, single=(not use_ens))
+        md = _build_md(pred, conf, avg, used, activation, per if use_ens else None)
+
+        yield (
+            gsec_upd, gf_upd, gp_upd,
+            pf, md, bf,
+            gr.update(value=None, visible=False),
+            gr.update(value=_build_cmp_ready_html(img_uri, pred, conf), visible=True),
+            gr.update(value=None, visible=False),
+            gr.update(value=_build_seg_ready_html(img_uri), visible=True),
+            *unlocked,
+        )
+    except Exception as exc:
+        import html as _html
+        print(f"Inference error: {exc}", flush=True)
+        err_html = (
+            '<div class="report-card"><div class="report-note">'
+            f'Analysis failed ({_html.escape(type(exc).__name__)}: {_html.escape(str(exc))}). '
+            'Please try uploading a valid JPG/PNG chest X-ray image.'
+            '</div></div>'
+        )
+        yield (
+            gr.update(visible=True, open=False),
+            gr.update(value=None, visible=False),
+            gr.update(value=_EMPTY_GRADCAM_HTML, visible=True),
+            _EMPTY_PROB_HTML,
+            err_html,
+            _EMPTY_BREAKDOWN_HTML,
+            gr.update(value=None, visible=False),
+            gr.update(value=_EMPTY_CMP_HTML, visible=True),
+            gr.update(value=None, visible=False),
+            gr.update(value=_EMPTY_SEG_HTML, visible=True),
+            *unlocked,
+        )
 
 # ── FIGURE HELPERS (White + Medical Green Clinical Palette) ──
 BG   = "#ffffff"; CARD = "#f4faf7"; PANEL = "#d6eae1"
@@ -1781,7 +1997,7 @@ input[role="combobox"] {
     align-items: center;
     column-gap: 0.72rem;
     row-gap: 0.12rem;
-    padding: 0.72rem 4.1rem 0.72rem 1.05rem;
+    padding: 0.72rem 4.85rem 0.72rem 1.05rem;
     background: linear-gradient(135deg, #ffffff 0%, #edf9f3 55%, #ffffff 100%);
     border: 1px solid var(--bdr);
     border-left: 4px solid #059669;
@@ -1882,7 +2098,7 @@ html.theme-dark .t-a, gradio-app.theme-dark .t-a { background:#0d3326 !important
 html body #pull-lamp-switch.pull-lamp-wrap {
     position: fixed !important;
     top: 0 !important;
-    right: 26px !important;
+    right: 20px !important;
     left: auto !important;
     z-index: 9999 !important;
     width: 36px !important;
@@ -1963,14 +2179,14 @@ html.theme-dark .pull-lamp-socket {
 /* Warm downward light-beam aura (VISIBLE when Light/ON, OFF when Dark/OFF) */
 .pull-lamp-glow {
     position: absolute;
-    bottom: -18px;
+    bottom: -14px;
     left: 50%;
     transform: translateX(-50%);
-    width: 78px;
-    height: 78px;
+    width: 58px;
+    height: 58px;
     border-radius: 50%;
     pointer-events: none;
-    background: radial-gradient(circle, rgba(250, 204, 21, 0.48) 0%, rgba(253, 224, 71, 0.20) 42%, rgba(253, 224, 71, 0) 72%);
+    background: radial-gradient(circle, rgba(250, 204, 21, 0.38) 0%, rgba(253, 224, 71, 0.16) 44%, rgba(253, 224, 71, 0) 72%);
     opacity: 1;
     transition: opacity 0.3s ease, transform 0.3s ease;
     z-index: 0;
@@ -2088,29 +2304,225 @@ html.theme-dark #pull-lamp-switch.is-primed .pull-lamp-bulb {
     transform: translateY(0);
 }
 
-/* ── Single 1-Click Demo X-Ray Button (auto-hides once user uploads an X-ray) ── */
-.demo-xray-btn,
-.demo-xray-btn button,
-button.demo-xray-btn {
-    background: var(--panel-soft) !important;
-    color: var(--acc-dark) !important;
-    border: 1.5px dashed var(--bdr-strong) !important;
-    border-radius: 10px !important;
-    font-family: 'AnthropicMono', monospace !important;
-    font-weight: 700 !important;
-    font-size: 0.78rem !important;
-    letter-spacing: 0.3px !important;
-    min-height: 38px !important;
-    box-shadow: none !important;
-    transition: background 0.16s, border-color 0.16s, color 0.16s, transform 0.14s !important;
+/* ── Clinical Loading Animation, Upload Overlay & Disabled Control States ── */
+.xray-upload-box {
+    position: relative !important;
 }
-.demo-xray-btn:hover,
-.demo-xray-btn button:hover,
-button.demo-xray-btn:hover {
-    background: var(--panel) !important;
-    border-style: solid !important;
-    border-color: var(--acc) !important;
-    transform: translateY(-1px) !important;
+.xray-upload-box.is-uploading::after {
+    content: "⏳  Uploading Chest X-Ray...";
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(242, 249, 246, 0.88);
+    backdrop-filter: blur(3px);
+    color: var(--acc-dark);
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    border-radius: 10px;
+}
+html.theme-dark .xray-upload-box.is-uploading::after {
+    background: rgba(7, 20, 17, 0.88);
+    color: #6ee7b7;
+}
+body.is-busy-upload .primary-run-btn,
+body.is-busy-upload .tool-btn,
+body.is-busy-upload .xai-toggle-box {
+    pointer-events: none !important;
+    opacity: 0.58 !important;
+}
+
+/* Clear disabled visual state for buttons & checkbox while model is running */
+.gradio-container button:disabled,
+.gradio-container button[disabled],
+.primary-run-btn button:disabled,
+.tool-btn button:disabled,
+.xai-toggle-box input[type="checkbox"]:disabled {
+    opacity: 0.56 !important;
+    cursor: not-allowed !important;
+    filter: saturate(0.65) !important;
+    transform: none !important;
+    box-shadow: none !important;
+}
+.xai-toggle-box:has(input:disabled) {
+    opacity: 0.62 !important;
+    cursor: not-allowed !important;
+}
+.xai-toggle-box:has(input:disabled) label {
+    cursor: not-allowed !important;
+}
+
+/* Clinical Scanning Loader Card */
+.cxr-loader-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 2.3rem 1.2rem;
+    border-radius: 12px;
+    background: var(--bg);
+    border: 1px solid var(--bdr);
+    gap: 0.55rem;
+}
+.cxr-loader-card.is-compact {
+    padding: 1.45rem 1rem;
+    gap: 0.4rem;
+}
+.cxr-loader-ring {
+    position: relative;
+    width: 52px;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 0.15rem;
+}
+.cxr-loader-card.is-compact .cxr-loader-ring {
+    width: 40px;
+    height: 40px;
+}
+.cxr-ring-outer,
+.cxr-ring-inner {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 3px solid transparent;
+}
+.cxr-ring-outer {
+    border-top-color: var(--acc);
+    border-right-color: var(--bdr-strong);
+    animation: cxrSpin 0.9s linear infinite;
+}
+.cxr-ring-inner {
+    inset: 7px;
+    border-bottom-color: var(--acc-dark);
+    border-left-color: var(--bdr);
+    animation: cxrSpinRev 1.35s linear infinite;
+}
+.cxr-ring-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--acc);
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.7);
+    animation: cxrPulse 1.2s ease-in-out infinite;
+}
+.cxr-loader-title {
+    font-family: 'AnthropicSerif', Georgia, serif !important;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--wht) !important;
+}
+.cxr-loader-card.is-compact .cxr-loader-title {
+    font-size: 0.94rem;
+}
+.cxr-loader-sub {
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.72rem;
+    color: var(--mut) !important;
+    max-width: 420px;
+}
+.cxr-loader-bar {
+    width: min(240px, 82%);
+    height: 5px;
+    border-radius: 999px;
+    background: var(--panel);
+    overflow: hidden;
+    margin-top: 0.2rem;
+    border: 1px solid var(--bdr);
+}
+.cxr-loader-bar span {
+    display: block;
+    width: 42%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--acc-dark), var(--acc), #34d399);
+    animation: cxrSweep 1.25s ease-in-out infinite;
+}
+@keyframes cxrSpin {
+    to { transform: rotate(360deg); }
+}
+@keyframes cxrSpinRev {
+    to { transform: rotate(-360deg); }
+}
+@keyframes cxrPulse {
+    0%, 100% { transform: scale(0.85); opacity: 0.65; }
+    50%      { transform: scale(1.2); opacity: 1; }
+}
+@keyframes cxrSweep {
+    0%   { transform: translateX(-110%); }
+    100% { transform: translateX(260%); }
+}
+
+/* Uploaded Original X-Ray Ready Cards inside Grad-CAM++ / Compare / Lung Seg */
+.svg-preview-pill.ready-pill {
+    background: #ecfdf5;
+    color: #047857 !important;
+    border-color: #6ee7b7;
+}
+html.theme-dark .svg-preview-pill.ready-pill {
+    background: #0d3326 !important;
+    color: #6ee7b7 !important;
+    border-color: #10b981 !important;
+}
+.gradio-container .svg-panel-media img.ready-xray-img {
+    width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    object-fit: cover !important;
+    display: block !important;
+}
+.ready-await-card {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    background: var(--panel-soft) !important;
+    border: 1.5px dashed var(--bdr-strong) !important;
+    min-height: 195px;
+}
+.ready-await-inner {
+    text-align: center;
+    padding: 0.85rem 0.65rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+}
+.ready-await-icon {
+    font-size: 1.45rem;
+    line-height: 1;
+}
+.ready-await-title {
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--acc-dark) !important;
+}
+.ready-await-desc {
+    font-size: 0.73rem;
+    color: var(--mut) !important;
+    line-height: 1.42;
+}
+.ready-await-desc b {
+    color: var(--wht) !important;
+}
+
+/* Smooth highlight pulse when jumping to a technical section */
+.result-section {
+    scroll-margin-top: 18px !important;
+}
+@keyframes secFocusRing {
+    0%   { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); border-color: var(--acc); }
+    65%  { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.14); border-color: var(--acc); }
+    100% { box-shadow: var(--card-shadow); }
+}
+.result-section.section-focus-pulse {
+    animation: secFocusRing 1.15s ease-out !important;
 }
 
 /* ── Polished Primary & Secondary Action Buttons ── */
@@ -2779,13 +3191,13 @@ html.theme-dark .empty-hint, gradio-app.theme-dark .empty-hint {
 html.theme-dark .model-status .best-line, gradio-app.theme-dark .model-status .best-line { color:#34d399 !important; }
 html.theme-dark .model-status .selected-line, gradio-app.theme-dark .model-status .selected-line { color:#e6f4ef !important; background:#0d3326 !important; border-color:#10b981 !important; }
 
-/* ── Fix 3: Hide empty/broken plot placeholder images ── */
+/* ── Clean Lightbox Frame for Live Matplotlib Diagnostic Plots ── */
 .gr-plot img,
 .plot-container img,
-[data-testid="plot"] img,
-.result-section .gr-plot img,
-.result-section .plot-container img {
-    display: none !important;
+[data-testid="plot"] img {
+    display: block !important;
+    margin: 0 auto !important;
+    border-radius: 10px !important;
 }
 .gr-plot canvas,
 .plot-container canvas {
@@ -2961,12 +3373,12 @@ button, .gr-button {
         flex-direction: column !important;
         min-height: calc(100vh - 108px) !important;
     }
-    /* Simple mode: upload box + Demo button + Analyze + Technical Details fit cleanly above the fold */
+    /* Simple mode: upload box + Analyze + Technical Details fit cleanly above the fold */
     .left-panel .xray-upload-box {
         flex: 0 0 auto !important;
-        height: 285px !important;
-        min-height: 285px !important;
-        max-height: 285px !important;
+        height: 325px !important;
+        min-height: 325px !important;
+        max-height: 325px !important;
         display: flex !important;
         flex-direction: column !important;
     }
@@ -3637,19 +4049,69 @@ INIT_JS = """
             }
         });
 
-        const scrollToSectionByText = (needle) => {
-            const targetNeedle = needle.toLowerCase();
-            setTimeout(() => {
-                const candidates = document.querySelectorAll('.result-section, details, [id*="accordion"]');
-                for (const el of candidates) {
-                    const txt = (el.textContent || '').trim().toLowerCase();
-                    if (txt.includes(targetNeedle)) {
-                        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                        break;
-                    }
+        /* Exact ID-based smooth scroll to any section (never mis-matches text inside Welcome cards!) */
+        window.__cxrScrollTo = (sectionId) => {
+            if (sectionId === 'sec-gradcam' || sectionId === 'sec-cam-compare' || sectionId === 'sec-lung-seg') {
+                applyTech(true);
+            }
+            const attempt = (triesLeft) => {
+                const target = document.getElementById(sectionId);
+                if (!target) {
+                    if (triesLeft > 0) setTimeout(() => attempt(triesLeft - 1), 120);
+                    return;
                 }
-            }, 140);
+                const rect = target.getBoundingClientRect();
+                const topY = Math.max(0, window.scrollY + rect.top - 16);
+                window.scrollTo({ top: topY, behavior: 'smooth' });
+                target.classList.remove('section-focus-pulse');
+                void target.offsetWidth;
+                target.classList.add('section-focus-pulse');
+                setTimeout(() => target.classList.remove('section-focus-pulse'), 1250);
+            };
+            requestAnimationFrame(() => setTimeout(() => attempt(4), 60));
         };
+
+        /* Instant 0ms client-side upload feedback while file transfers to server */
+        let uploadSafetyTimer = null;
+        window.__cxrClearUploadBusy = () => {
+            if (uploadSafetyTimer) {
+                clearTimeout(uploadSafetyTimer);
+                uploadSafetyTimer = null;
+            }
+            document.body.classList.remove('is-busy-upload');
+            document.querySelectorAll('.xray-upload-box.is-uploading').forEach((box) => {
+                box.classList.remove('is-uploading');
+            });
+        };
+        const markUploading = () => {
+            const box = document.querySelector('.xray-upload-box');
+            if (box) box.classList.add('is-uploading');
+            document.body.classList.add('is-busy-upload');
+            if (uploadSafetyTimer) clearTimeout(uploadSafetyTimer);
+            uploadSafetyTimer = setTimeout(() => window.__cxrClearUploadBusy(), 12000);
+        };
+
+        document.addEventListener('change', (e) => {
+            const t = e.target;
+            if (t && t.tagName === 'INPUT' && t.type === 'file' && t.files && t.files.length > 0) {
+                if (t.closest && t.closest('.xray-upload-box')) {
+                    markUploading();
+                }
+            }
+            if (t && t.tagName === 'INPUT' && t.type === 'checkbox' && t.checked) {
+                if (t.closest && t.closest('#chk-gradcam')) {
+                    window.__cxrScrollTo('sec-gradcam');
+                }
+            }
+        }, true);
+
+        document.addEventListener('drop', (e) => {
+            if (e.target && e.target.closest && e.target.closest('.xray-upload-box')) {
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    markUploading();
+                }
+            }
+        }, true);
 
         document.addEventListener('click', (e) => {
             const detBtn = e.target && e.target.closest ? e.target.closest('#details-toggle-btn') : null;
@@ -3658,13 +4120,16 @@ INIT_JS = """
                 applyTech(!document.documentElement.classList.contains('tech-open'));
                 return;
             }
-            const btnEl = e.target && e.target.closest ? e.target.closest('button') : null;
-            if (btnEl) {
-                const label = (btnEl.textContent || '').toLowerCase();
-                if (label.includes('grad-cam vs')) {
-                    scrollToSectionByText('grad-cam vs grad-cam++');
-                } else if (label.includes('lung segmentation') && !label.includes('↗')) {
-                    scrollToSectionByText('lung segmentation');
+            const cmpBtn = e.target && e.target.closest ? e.target.closest('#btn-cam-compare') : null;
+            if (cmpBtn && !cmpBtn.disabled) {
+                window.__cxrScrollTo('sec-cam-compare');
+                return;
+            }
+            const segBtn = e.target && e.target.closest ? e.target.closest('#btn-lung-seg') : null;
+            if (segBtn && !segBtn.disabled) {
+                const txt = (segBtn.textContent || '');
+                if (!txt.includes('↗')) {
+                    window.__cxrScrollTo('sec-lung-seg');
                 }
             }
         });
@@ -3911,66 +4376,183 @@ def run_seg_panel(image):
     return _fig_seg(raw_np, seg)
 
 
-def _toggle_gradcam(on, image, model_choice):
-    plt.close("all")
+def _toggle_gradcam(on, image, model_choice=None):
+    """Generator: locks controls + shows clinical loader inside Grad-CAM++ XAI, then renders live heatmap."""
+    model_choice = model_choice or _DEFAULT_MODEL_CHOICE
+    unlocked = _controls_state(locked=False)
+
     if not on:
-        return gr.update(visible=True, open=False), gr.update(), gr.update(), gr.update()
+        yield (
+            gr.update(visible=True, open=False),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            *unlocked,
+        )
+        return
+
     if image is None:
-        return (
+        yield (
             gr.update(visible=True, open=True),
             gr.update(value=None, visible=False),
-            gr.update(visible=True),
+            gr.update(value=_EMPTY_GRADCAM_HTML, visible=True),
             gr.update(),
+            *unlocked,
         )
-    if model_choice == "Weighted Ensemble" or model_choice not in LOADED_MODELS:
-        return (
-            gr.update(visible=True, open=True),
-            gr.update(
-                value=_blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap."),
-                visible=True,
-            ),
-            gr.update(),
-        )
-    mdl = LOADED_MODELS[model_choice]
-    img_rgb = image.convert("RGB")
-    raw_np = np.array(img_rgb.resize((224, 224))) / 255.0
-    inp = transform(img_rgb).unsqueeze(0).to(DEVICE)
-    pred_c, avg = predict_single(mdl, inp)
-    pred, conf = CLASS_NAMES[pred_c], float(avg[pred_c])
-    cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
-    gf = _fig_gradcam(raw_np, cam_img, pred, conf, model_choice, activation, lung_mask)
-    md = _build_md(pred, conf, avg, model_choice, activation, None)
-    return (
+        return
+
+    locked = _controls_state(locked=True, busy="gradcam")
+    yield (
         gr.update(visible=True, open=True),
-        gr.update(value=gf, visible=True),
-        md,
+        gr.update(value=None, visible=False),
+        gr.update(
+            value=_loading_card_html("Generating Grad-CAM++ Heatmap...", "Computing class-discriminative saliency map & lung boundary overlap"),
+            visible=True,
+        ),
+        gr.update(),
+        *locked,
     )
 
+    try:
+        with _PLOT_LOCK:
+            plt.close("all")
 
-def _run_cam_compare_and_open(image, model_choice):
-    if image is None:
-        return (
-            gr.update(value=None, visible=False),
-            gr.update(visible=True),
-            gr.update(open=True),
+        if model_choice == "Weighted Ensemble" or model_choice not in LOADED_MODELS:
+            with _PLOT_LOCK:
+                bf = _blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap.")
+            yield (
+                gr.update(visible=True, open=True),
+                gr.update(value=bf, visible=True),
+                gr.update(visible=False),
+                gr.update(),
+                *unlocked,
+            )
+            return
+
+        mdl = LOADED_MODELS[model_choice]
+        img_rgb = image.convert("RGB")
+        raw_np = np.array(img_rgb.resize((224, 224))) / 255.0
+        inp = transform(img_rgb).unsqueeze(0).to(DEVICE)
+        pred_c, avg = predict_single(mdl, inp)
+        pred, conf = CLASS_NAMES[pred_c], float(avg[pred_c])
+        cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
+        with _PLOT_LOCK:
+            gf = _fig_gradcam(raw_np, cam_img, pred, conf, model_choice, activation, lung_mask)
+        md = _build_md(pred, conf, avg, model_choice, activation, None)
+        yield (
+            gr.update(visible=True, open=True),
+            gr.update(value=gf, visible=True),
+            gr.update(visible=False),
+            md,
+            *unlocked,
         )
-    return (
-        gr.update(value=run_cam_compare(image, model_choice), visible=True),
+    except Exception as exc:
+        print(f"Grad-CAM++ toggle error: {exc}", flush=True)
+        err_html = _loading_card_html("Grad-CAM++ Unavailable", f"{type(exc).__name__}: {exc}", compact=True)
+        yield (
+            gr.update(visible=True, open=True),
+            gr.update(value=None, visible=False),
+            gr.update(value=err_html, visible=True),
+            gr.update(),
+            *unlocked,
+        )
+
+
+def _run_cam_compare_and_open(image, model_choice=None):
+    """Generator: opens Grad-CAM vs ++ section, locks controls + shows clinical loader, then renders comparison."""
+    model_choice = model_choice or _DEFAULT_MODEL_CHOICE
+    unlocked = _controls_state(locked=False)
+
+    if image is None:
+        yield (
+            gr.update(value=None, visible=False),
+            gr.update(value=_EMPTY_CMP_HTML, visible=True),
+            gr.update(open=True),
+            *unlocked,
+        )
+        return
+
+    locked = _controls_state(locked=True, busy="compare")
+    yield (
+        gr.update(value=None, visible=False),
+        gr.update(
+            value=_loading_card_html("Comparing Grad-CAM vs Grad-CAM++...", "Computing baseline & primary saliency overlays side-by-side"),
+            visible=True,
+        ),
         gr.update(open=True),
+        *locked,
     )
+
+    try:
+        with _PLOT_LOCK:
+            fig = run_cam_compare(image, model_choice)
+        yield (
+            gr.update(value=fig, visible=True),
+            gr.update(visible=False),
+            gr.update(open=True),
+            *unlocked,
+        )
+    except Exception as exc:
+        print(f"Grad-CAM compare error: {exc}", flush=True)
+        err_html = (
+            '<div class="report-note">'
+            f'Grad-CAM comparison failed ({type(exc).__name__}: {exc}).'
+            '</div>'
+        )
+        yield (
+            gr.update(value=None, visible=False),
+            gr.update(value=err_html, visible=True),
+            gr.update(open=True),
+            *unlocked,
+        )
 
 
 def _run_seg_and_open(image):
+    """Generator: opens Lung Segmentation section, locks controls + shows clinical loader, then renders PSPNet output."""
+    unlocked = _controls_state(locked=False)
+
     if image is None:
-        return (
+        yield (
             gr.update(value=None, visible=False),
-            gr.update(visible=True),
+            gr.update(value=_EMPTY_SEG_HTML, visible=True),
             gr.update(open=True),
+            *unlocked,
         )
-    return (
-        gr.update(value=run_seg_panel(image), visible=True),
+        return
+
+    locked = _controls_state(locked=True, busy="seg")
+    yield (
+        gr.update(value=None, visible=False),
+        gr.update(
+            value=_loading_card_html("Running Lung Segmentation...", "Inferring anatomical lung boundaries with pretrained PSPNet"),
+            visible=True,
+        ),
         gr.update(open=True),
+        *locked,
     )
+
+    try:
+        with _PLOT_LOCK:
+            fig = run_seg_panel(image)
+        yield (
+            gr.update(value=fig, visible=True),
+            gr.update(visible=False),
+            gr.update(open=True),
+            *unlocked,
+        )
+    except Exception as exc:
+        print(f"Lung segmentation error: {exc}", flush=True)
+        err_html = (
+            '<div class="report-note">'
+            f'Lung segmentation failed ({type(exc).__name__}: {exc}).'
+            '</div>'
+        )
+        yield (
+            gr.update(value=None, visible=False),
+            gr.update(value=err_html, visible=True),
+            gr.update(open=True),
+            *unlocked,
+        )
 
 
 _DETAILS_BTN_HTML = (
@@ -3987,7 +4569,7 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
 
     with gr.Row(equal_height=False, elem_classes=["main-layout-row"]):
 
-        # ── LEFT (Simple Normal-User Controls + Instant Client-Side Technical Details Toggle) ──
+        # ── LEFT (Clean Patient/Clinician Upload + Instant Technical Details Toggle) ──
         with gr.Column(scale=1, min_width=0, elem_classes=["left-panel"]):
             image_input = gr.Image(
                 type="pil",
@@ -3995,17 +4577,11 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 height=215,
                 elem_classes=["xray-upload-box"],
             )
-            # Single 1-click Demo button — shown only until an X-ray is uploaded
-            demo_btn = gr.Button(
-                "⚡  Load Demo X-Ray",
-                size="sm",
-                visible=True,
-                elem_classes=["demo-xray-btn"],
-            )
             run_btn = gr.Button(
                 "🔍  Analyze X-Ray",
                 variant="primary",
                 size="lg",
+                elem_id="btn-analyze",
                 elem_classes=["primary-run-btn"],
             )
             gr.HTML(_DETAILS_BTN_HTML, elem_classes=["details-host"])
@@ -4016,21 +4592,19 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
             with gr.Column(elem_classes=["tech-controls-box", "tech-panel"]) as tech_controls:
                 if _single_model_mode:
                     gr.HTML(_active_model_badge_html(_DEFAULT_MODEL_CHOICE))
+                    # Use gr.State (not a hidden Dropdown) so Gradio ALWAYS sends model_choice reliably!
+                    model_select = gr.State(_DEFAULT_MODEL_CHOICE)
                 else:
                     gr.HTML(MODEL_LABEL_HTML)
                     model_status = gr.HTML(model_status_html(_DEFAULT_MODEL_CHOICE))
-
-                model_select = gr.Dropdown(
-                    choices=MODEL_CHOICES,
-                    value=_DEFAULT_MODEL_CHOICE,
-                    show_label=False,
-                    allow_custom_value=False,
-                    filterable=False,
-                    interactive=not _single_model_mode,
-                    visible=not _single_model_mode,
-                    elem_classes=["locked-dropdown"] if _single_model_mode else [],
-                )
-                if not _single_model_mode:
+                    model_select = gr.Dropdown(
+                        choices=MODEL_CHOICES,
+                        value=_DEFAULT_MODEL_CHOICE,
+                        show_label=False,
+                        allow_custom_value=False,
+                        filterable=False,
+                        interactive=True,
+                    )
                     model_select.change(
                         fn=model_status_html,
                         inputs=model_select,
@@ -4040,6 +4614,7 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 enable_cam = gr.Checkbox(
                     label="🔥 Show Grad-CAM++ heatmap (XAI)",
                     value=False,
+                    elem_id="chk-gradcam",
                     elem_classes=["xai-toggle-box"],
                 )
 
@@ -4047,6 +4622,7 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                     cmp_btn = gr.Button(
                         "🔬  Grad-CAM vs ++",
                         size="sm",
+                        elem_id="btn-cam-compare",
                         elem_classes=["tool-btn"],
                     )
                     if _SEG_LINK_ON:
@@ -4055,12 +4631,14 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                             size="sm",
                             link=SEG_SERVER_URL,
                             link_target="_blank",
+                            elem_id="btn-lung-seg",
                             elem_classes=["tool-btn"],
                         )
                     else:
                         seg_btn = gr.Button(
                             "🫁  Lung Segmentation",
                             size="sm",
+                            elem_id="btn-lung-seg",
                             elem_classes=["tool-btn"],
                         )
                 if _MAIN_LINK_ON:
@@ -4074,21 +4652,21 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
 
         # ── RIGHT (Primary Report First; Technical Panels Instant-Toggled via CSS) ──
         with gr.Column(scale=2, min_width=0, elem_classes=["results-column"]):
-            with gr.Accordion("📋 Diagnostic Report", open=True, elem_classes=["result-section"]):
+            with gr.Accordion("📋 Diagnostic Report", open=True, elem_id="sec-report", elem_classes=["result-section"]):
                 result_out = gr.HTML(_WELCOME_REPORT_HTML)
 
             with gr.Column(elem_classes=["tech-panel"]) as tech_results:
                 gr.HTML('<div class="tech-banner">🔬 Technical Analysis &amp; Explainability (XAI)</div>')
 
-                with gr.Accordion("🔥 Grad-CAM++ XAI", open=False, visible=True, elem_classes=["result-section"]) as gradcam_section:
+                with gr.Accordion("🔥 Grad-CAM++ XAI", open=False, visible=True, elem_id="sec-gradcam", elem_classes=["result-section"]) as gradcam_section:
                     gradcam_preview = gr.HTML(_EMPTY_GRADCAM_HTML, visible=True)
                     gradcam_out = gr.Plot(value=None, show_label=False, visible=False)
 
-                with gr.Accordion("🔬 Grad-CAM vs Grad-CAM++", open=False, elem_classes=["result-section"]) as cmp_section:
+                with gr.Accordion("🔬 Grad-CAM vs Grad-CAM++", open=False, elem_id="sec-cam-compare", elem_classes=["result-section"]) as cmp_section:
                     cmp_preview = gr.HTML(_EMPTY_CMP_HTML, visible=True)
                     cmp_out = gr.Plot(value=None, show_label=False, visible=False)
 
-                with gr.Accordion("🫁 Lung Segmentation  (original → mask → ROI)", open=False, elem_classes=["result-section"]) as seg_section:
+                with gr.Accordion("🫁 Lung Segmentation  (original → mask → ROI)", open=False, elem_id="sec-lung-seg", elem_classes=["result-section"]) as seg_section:
                     seg_preview = gr.HTML(_EMPTY_SEG_HTML, visible=True)
                     seg_out = gr.Plot(value=None, show_label=False, visible=False)
                     if _SEG_LINK_HTML:
@@ -4097,14 +4675,14 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                     if _MAIN_LINK_HTML:
                         gr.HTML(_MAIN_LINK_HTML)
 
-                with gr.Accordion("📊 Probabilities", open=True, elem_classes=["result-section"]):
+                with gr.Accordion("📊 Probabilities", open=True, elem_id="sec-prob", elem_classes=["result-section"]):
                     prob_out = gr.HTML(_EMPTY_PROB_HTML)
 
-                with gr.Accordion("🤝 Model Breakdown", open=True, elem_classes=["result-section"]):
+                with gr.Accordion("🤝 Model Breakdown", open=True, elem_id="sec-breakdown", elem_classes=["result-section"]):
                     breakdown_out = gr.HTML(_EMPTY_BREAKDOWN_HTML)
 
     with gr.Column(elem_classes=["tech-panel"]) as tech_metrics:
-        with gr.Accordion("📈 Model Performance Metrics", open=False, elem_classes=["result-section"]):
+        with gr.Accordion("📈 Model Performance Metrics", open=False, elem_id="sec-metrics", elem_classes=["result-section"]):
             gr.HTML(METRICS_HTML)
             _loaded_names = " · ".join(_DISPLAY_NAME.get(k, k) for k in LOADED_MODELS) or "none loaded"
             if len(LOADED_MODELS) == 1:
@@ -4128,26 +4706,26 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 """)
 
     # ── EVENT WIRING ────────────────────────────────────────────
-    # Single 1-click Demo X-Ray loader (stays visible; triggers image_input.change automatically)
-    demo_btn.click(
-        fn=_load_demo_xray,
-        inputs=[],
-        outputs=[image_input],
-        show_progress="hidden",
-    )
-
-    # Auto-predict on image upload/change (toggles SVG previews vs live outputs)
+    _control_outputs = [run_btn, cmp_btn, seg_btn, enable_cam]
     _inf_outputs = [
-        gradcam_out, gradcam_preview,
+        gradcam_section, gradcam_out, gradcam_preview,
         prob_out, result_out, breakdown_out,
         cmp_out, cmp_preview,
         seg_out, seg_preview,
+        *_control_outputs,
     ]
+
+    # Auto-predict on image upload/change (shows clinical loader, locks controls, updates original X-ray previews)
     image_input.change(
         fn=run_inference,
         inputs=[image_input, model_select, enable_cam],
         outputs=_inf_outputs,
-        show_progress="minimal",
+        show_progress="hidden",
+    ).then(
+        fn=None,
+        inputs=None,
+        outputs=None,
+        js="() => { if (window.__cxrClearUploadBusy) window.__cxrClearUploadBusy(); }",
     )
 
     # Also support explicit Analyze X-Ray click
@@ -4155,30 +4733,50 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
         fn=run_inference,
         inputs=[image_input, model_select, enable_cam],
         outputs=_inf_outputs,
-        show_progress="minimal",
+        show_progress="hidden",
+    ).then(
+        fn=None,
+        inputs=None,
+        outputs=None,
+        js="() => { if (window.__cxrClearUploadBusy) window.__cxrClearUploadBusy(); }",
     )
 
-    # Grad-CAM++ toggle: shows SVG preview if no image uploaded, or live Grad-CAM++ immediately if loaded
+    # Grad-CAM++ toggle: locks controls, opens section, computes live Grad-CAM++ & scrolls cleanly
     enable_cam.change(
         fn=_toggle_gradcam,
         inputs=[enable_cam, image_input, model_select],
-        outputs=[gradcam_section, gradcam_out, gradcam_preview, result_out],
-        show_progress="minimal",
+        outputs=[gradcam_section, gradcam_out, gradcam_preview, result_out, *_control_outputs],
+        show_progress="hidden",
+    ).then(
+        fn=None,
+        inputs=None,
+        outputs=None,
+        js="() => { const cb = document.querySelector('#chk-gradcam input[type=checkbox]'); if (cb && cb.checked && window.__cxrScrollTo) window.__cxrScrollTo('sec-gradcam'); }",
     )
 
     cmp_btn.click(
         fn=_run_cam_compare_and_open,
         inputs=[image_input, model_select],
-        outputs=[cmp_out, cmp_preview, cmp_section],
-        show_progress="minimal",
+        outputs=[cmp_out, cmp_preview, cmp_section, *_control_outputs],
+        show_progress="hidden",
+    ).then(
+        fn=None,
+        inputs=None,
+        outputs=None,
+        js="() => { if (window.__cxrScrollTo) window.__cxrScrollTo('sec-cam-compare'); }",
     )
 
     if not _SEG_LINK_ON:   # on the main server the button is a plain link
         seg_btn.click(
             fn=_run_seg_and_open,
             inputs=[image_input],
-            outputs=[seg_out, seg_preview, seg_section],
-            show_progress="minimal",
+            outputs=[seg_out, seg_preview, seg_section, *_control_outputs],
+            show_progress="hidden",
+        ).then(
+            fn=None,
+            inputs=None,
+            outputs=None,
+            js="() => { if (window.__cxrScrollTo) window.__cxrScrollTo('sec-lung-seg'); }",
         )
 
 if __name__ == "__main__":
