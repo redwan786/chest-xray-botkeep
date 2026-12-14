@@ -263,10 +263,10 @@ transform = transforms.Compose([
 ])
 
 CLASS_COLORS = {
-    'COVID-19':    '#ef4444',
-    'NORMAL':      '#22c55e',
-    'PNEUMONIA':   '#3b82f6',
-    'TUBERCULOSIS':'#f59e0b',
+    'COVID-19':    '#dc2626',
+    'NORMAL':      '#059669',
+    'PNEUMONIA':   '#0284c7',
+    'TUBERCULOSIS':'#d97706',
 }
 
 
@@ -402,20 +402,93 @@ def get_gradcam(model, key, inp, raw_np):
         return None, None, None
 
 
-_WELCOME_REPORT_HTML = """
+def _load_asset_data_uri(filename):
+    """Load a thesis visual from ./assets as an inline data URI for reliable Gradio rendering."""
+    import base64
+    path = os.path.join(_BASE, "assets", filename)
+    if not os.path.exists(path):
+        return ""
+    try:
+        ext = os.path.splitext(filename)[1].lower().lstrip(".")
+        mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext or 'png'}"
+        with open(path, "rb") as fh:
+            b64 = base64.b64encode(fh.read()).decode("ascii")
+        return f"data:{mime};base64,{b64}"
+    except Exception:
+        return ""
+
+
+def _build_welcome_report_html():
+    img_xray = _load_asset_data_uri("thesis_xray_input.jpg")
+    img_seg = _load_asset_data_uri("thesis_lung_seg.jpg")
+    img_cam = _load_asset_data_uri("thesis_gradcam_xai.jpg")
+
+    svg_xray = (
+        '<svg viewBox="0 0 120 120" class="thesis-fallback-svg" xmlns="http://www.w3.org/2000/svg">'
+        '<rect width="120" height="120" rx="10" fill="#ecfdf5"/>'
+        '<path d="M56 26v66M64 26v66M48 34c-14 6-22 24-22 46 0 8 6 12 14 10 8-2 12-8 14-14V34h-6z'
+        'M72 34c14 6 22 24 22 46 0 8-6 12-14 10-8-2-12-8-14-14V34h6z" '
+        'fill="none" stroke="#059669" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>'
+        '</svg>'
+    )
+    svg_seg = (
+        '<svg viewBox="0 0 120 120" class="thesis-fallback-svg" xmlns="http://www.w3.org/2000/svg">'
+        '<rect width="120" height="120" rx="10" fill="#ecfdf5"/>'
+        '<path d="M48 34c-14 6-22 24-22 46 0 8 6 12 14 10 8-2 12-8 14-14V34h-6z'
+        'M72 34c14 6 22 24 22 46 0 8-6 12-14 10-8-2-12-8-14-14V34h6z" '
+        'fill="#10b981" fill-opacity="0.28" stroke="#047857" stroke-width="3" stroke-dasharray="5 3"/>'
+        '</svg>'
+    )
+    svg_cam = (
+        '<svg viewBox="0 0 120 120" class="thesis-fallback-svg" xmlns="http://www.w3.org/2000/svg">'
+        '<rect width="120" height="120" rx="10" fill="#ecfdf5"/>'
+        '<circle cx="42" cy="64" r="18" fill="#f59e0b" fill-opacity="0.45"/>'
+        '<circle cx="78" cy="58" r="20" fill="#ef4444" fill-opacity="0.45"/>'
+        '<rect x="24" y="34" width="72" height="58" rx="4" fill="none" stroke="#dc2626" stroke-width="2.5"/>'
+        '</svg>'
+    )
+
+    def _card(uri, fallback_svg, step, title, desc):
+        media = (
+            f'<img src="{uri}" alt="{title}" class="thesis-thumb" />'
+            if uri else fallback_svg
+        )
+        return (
+            '<div class="thesis-card">'
+            f'<div class="thesis-media">{media}<span class="thesis-step">{step}</span></div>'
+            f'<div class="thesis-card-title">{title}</div>'
+            f'<div class="thesis-card-desc">{desc}</div>'
+            '</div>'
+        )
+
+    cards_html = "".join([
+        _card(img_xray, svg_xray, "01", "Chest X-Ray Input", "Frontal radiograph standardized for clinical AI screening"),
+        _card(img_seg,  svg_seg,  "02", "Lung Segmentation", "Anatomical lung boundary mapping via pretrained PSPNet"),
+        _card(img_cam,  svg_cam,  "03", "Grad-CAM++ XAI",    "Visual localization of key regions driving AI prediction"),
+    ])
+
+    return f"""
 <div class="report-card empty-report">
-    <div class="empty-icon">🫁</div>
-    <div class="empty-title">Ready for Chest X-Ray Analysis</div>
+    <div class="empty-badge">
+        <span class="pulse-dot"></span> Clinical AI Diagnostic System Ready
+    </div>
+    <div class="empty-title">Upload a Chest X-Ray to Begin Screening</div>
     <div class="empty-sub">
-        Upload a chest X-ray image on the left to automatically predict the condition
-        and generate your diagnostic report.
+        Your radiograph is processed automatically to predict <b>COVID-19</b>, <b>Normal</b>,
+        <b>Pneumonia</b>, or <b>Tuberculosis</b> and generate a structured diagnostic report.
+    </div>
+    <div class="thesis-gallery">
+        {cards_html}
     </div>
     <div class="empty-hint">
-        Want to inspect heatmaps, lung segmentation, or model charts?
+        Want to inspect Grad-CAM++ heatmaps, lung segmentation, or model charts?
         Click <b>🔬 Technical Details (How It Works)</b> on the left panel.
     </div>
 </div>
 """
+
+
+_WELCOME_REPORT_HTML = _build_welcome_report_html()
 
 _CLASS_SUMMARY = {
     "NORMAL": (
@@ -507,9 +580,9 @@ def run_inference(image, model_choice, enable_cam=False):
         _blank_fig(_SEG_PLACEHOLDER),
     )
 
-# ── FIGURE HELPERS ───────────────────────────────────────────
-BG   = "#0d1117"; CARD = "#161b22"; PANEL = "#21262d"
-WHT  = "#e6edf3"; MUT  = "#8b949e"; ACC   = "#58a6ff"
+# ── FIGURE HELPERS (White + Medical Green Clinical Palette) ──
+BG   = "#ffffff"; CARD = "#f4faf7"; PANEL = "#d6eae1"
+WHT  = "#0f2922"; MUT  = "#4b6b62"; ACC   = "#047857"
 
 def _dk(fig, axs):
     fig.patch.set_facecolor(BG)
@@ -574,7 +647,7 @@ def _fig_prob(probs, model_name):
     ax.set_xlabel("Probability (%)", color=MUT, fontsize=9)
     ax.set_title(f"{display_name} — Bar Chart", color=WHT, fontsize=10, fontweight='bold', pad=10)
     best = int(np.argmax(probs))
-    bars[best].set_edgecolor('white'); bars[best].set_linewidth(2)
+    bars[best].set_edgecolor('#0f2922'); bars[best].set_linewidth(2)
     for bar, p in zip(bars, probs):
         ax.text(bar.get_width()+1.5, bar.get_y()+bar.get_height()/2,
                 f"{p*100:.1f}%", va='center', color=WHT, fontsize=9,
@@ -591,7 +664,7 @@ def _fig_prob(probs, model_name):
         textprops=dict(color=WHT, fontsize=8.5, fontweight='bold')
     )
     for at in autotexts:
-        at.set_color(WHT)
+        at.set_color('#ffffff')
         at.set_fontsize(8.5)
     leg_labels = [f"{c}  ({p*100:.1f}%)" for c, p in zip(CLASS_NAMES, probs)]
     leg = ax2.legend(
@@ -626,14 +699,16 @@ def _fig_breakdown(per_model, single=False):
         for i, (cn, p) in enumerate(zip(CLASS_NAMES, probs)):
             y = len(CLASS_NAMES) - 1 - i
             c = CLASS_COLORS[cn]
-            ax_left.barh(y, 1.0, height=0.65, left=0, color=PANEL, align='center', zorder=1)
+            ax_left.barh(y, 1.0, height=0.65, left=0, color='#e6f4ee', align='center', zorder=1)
             ax_left.barh(y, max(p, 0.02), height=0.65, left=0, color=c,
-                         alpha=0.8, align='center', zorder=2)
-            ax_left.text(0.01, y, cn, va='center', color=WHT,
-                         fontsize=9, fontweight='bold', zorder=3)
+                         alpha=0.82, align='center', zorder=2)
+            ax_left.text(0.02, y, cn, va='center', color=WHT,
+                         fontsize=9, fontweight='bold', zorder=3,
+                         bbox=dict(boxstyle='round,pad=0.22', facecolor='#ffffff', edgecolor='none', alpha=0.88))
             ax_left.text(0.98, y, f"{p*100:.1f}%", va='center',
                          ha='right', color=WHT, fontsize=9,
-                         fontweight='bold' if p == max(probs) else 'normal', zorder=3)
+                         fontweight='bold' if p == max(probs) else 'normal', zorder=3,
+                         bbox=dict(boxstyle='round,pad=0.22', facecolor='#ffffff', edgecolor='none', alpha=0.88))
 
         ax_right = fig.add_subplot(1, 2, 2, polar=True)
         ax_right.set_facecolor(CARD)
@@ -670,7 +745,7 @@ def _fig_breakdown(per_model, single=False):
 
     ax.set_xticks(np.arange(-0.5, len(CLASS_NAMES), 1), minor=True)
     ax.set_yticks(np.arange(-0.5, len(model_names), 1), minor=True)
-    ax.grid(which='minor', color='#0d1117', linewidth=1.5)
+    ax.grid(which='minor', color='#ffffff', linewidth=1.5)
     ax.tick_params(which='minor', bottom=False, left=False)
 
     for i in range(len(model_names)):
@@ -714,11 +789,11 @@ def _blank_fig(label="Upload an image and click  Analyze X-Ray"):
     ax.axis('off')
     for sp in ax.spines.values():
         sp.set_visible(False)
-    ax.text(0.5, 0.55, "📂", transform=ax.transAxes,
-            ha='center', va='center', fontsize=32, alpha=0.25)
+    ax.text(0.5, 0.56, "🫁", transform=ax.transAxes,
+            ha='center', va='center', fontsize=30, alpha=0.35)
     ax.text(0.5, 0.38, label, transform=ax.transAxes,
             ha='center', va='center', color=MUT,
-            fontsize=11, fontstyle='italic', alpha=0.6)
+            fontsize=10.5, fontstyle='italic', alpha=0.85)
     plt.tight_layout(pad=0.5)
     return fig
 
@@ -747,7 +822,7 @@ def _build_md(pred, conf, probs, model_name, activation=None, per_model=None):
     rows = []
     for cn, p in zip(CLASS_NAMES, probs):
         is_best = (cn == pred)
-        color = CLASS_COLORS.get(cn, '#58a6ff')
+        color = CLASS_COLORS.get(cn, '#059669')
         rows.append(f'''
         <div class="prob-row {'best' if is_best else ''}">
             <div class="prob-name">
@@ -800,7 +875,7 @@ def _build_md(pred, conf, probs, model_name, activation=None, per_model=None):
     return f'''
     <div class="report-card">
         <div class="report-title">
-            <span class="status-dot" style="background:{CLASS_COLORS.get(pred, '#58a6ff')}"></span>
+            <span class="status-dot" style="background:{CLASS_COLORS.get(pred, '#059669')}"></span>
             Prediction: <strong>{esc(pred)}</strong>
         </div>
         <div class="report-summary">{esc(summary_text)}</div>
@@ -840,12 +915,18 @@ CSS = """
 /* Google Fonts are deliberately avoided here to keep the app compatible with
    Gradio's CSS-injection pipeline, which rejects @import rules. */
 
-/* ══════════════════════
-   DARK MODE (default)
-   ══════════════════════ */
+/* ══════════════════════════════════════════════
+   WHITE + MEDICAL GREEN (DEFAULT CLINICAL THEME)
+   ══════════════════════════════════════════════ */
 :root {
-    --bg:   #0d1117; --card: #161b22; --panel:#21262d;
-    --wht:  #e6edf3; --mut:  #8b949e; --acc:  #58a6ff; --bdr: #30363d;
+    --bg:       #f4faf7;
+    --card:     #ffffff;
+    --panel:    #e8f5ef;
+    --wht:      #0f2922;
+    --mut:      #4b6b62;
+    --acc:      #059669;
+    --acc-dark: #047857;
+    --bdr:      #cde4d9;
 
     --body-background-fill:        var(--bg)    !important;
     --background-fill-primary:     var(--bg)    !important;
@@ -855,27 +936,27 @@ CSS = """
     --block-background-fill:       var(--card)  !important;
     --block-border-color:          var(--bdr)   !important;
     --block-label-background-fill: var(--panel) !important;
-    --block-label-text-color:      var(--mut)   !important;
+    --block-label-text-color:      var(--acc-dark) !important;
     --block-title-text-color:      var(--wht)   !important;
-    --input-background-fill:       var(--panel) !important;
+    --input-background-fill:       #f8fcfa      !important;
     --input-border-color:          var(--bdr)   !important;
     --body-text-color:             var(--wht)   !important;
     --body-text-color-subdued:     var(--mut)   !important;
-    --table-even-background-fill:  var(--card)  !important;
-    --table-odd-background-fill:   var(--bg)    !important;
+    --table-even-background-fill:  #f4faf7      !important;
+    --table-odd-background-fill:   #ffffff      !important;
     --panel-background-fill:       var(--card)  !important;
     --panel-border-color:          var(--bdr)   !important;
-    --prose-text-color:            #c9d1d9      !important;
+    --prose-text-color:            #1b3b32      !important;
     --prose-header-text-color:     var(--wht)   !important;
     --code-background-fill:        var(--panel) !important;
     --section-header-text-color:   var(--wht)   !important;
 
-    --button-primary-background-fill:       linear-gradient(135deg,#1f6feb,#388bfd) !important;
-    --button-primary-background-fill-hover: linear-gradient(135deg,#388bfd,#58a6ff) !important;
+    --button-primary-background-fill:       linear-gradient(135deg,#047857,#059669) !important;
+    --button-primary-background-fill-hover: linear-gradient(135deg,#059669,#10b981) !important;
     --button-primary-text-color:            #ffffff  !important;
-    --button-secondary-background-fill:     var(--panel) !important;
-    --button-secondary-text-color:          var(--wht)   !important;
-    --button-secondary-border-color:        var(--bdr)   !important;
+    --button-secondary-background-fill:     #ffffff  !important;
+    --button-secondary-text-color:          var(--wht) !important;
+    --button-secondary-border-color:        var(--bdr) !important;
 
     --tab-item-background-fill:          transparent  !important;
     --tab-item-selected-background-fill: var(--panel) !important;
@@ -884,56 +965,63 @@ CSS = """
     --tab-item-selected-text-color:      var(--wht)   !important;
 }
 
-/* ══════════════════════
-   LIGHT MODE
-   ══════════════════════ */
-html.theme-light {
-    --bg:   #ffffff; --card: #f6f8fa; --panel:#eaeef2;
-    --wht:  #1f2328; --mut:  #57606a; --acc:  #0969da; --bdr: #d0d7de;
+/* ══════════════════════════════════════════════
+   OPTIONAL MEDICAL DARK MODE (toggleable)
+   ══════════════════════════════════════════════ */
+html.theme-dark {
+    --bg:       #071411;
+    --card:     #0d1f1b;
+    --panel:    #142e27;
+    --wht:      #e6f4ef;
+    --mut:      #8ab0a4;
+    --acc:      #10b981;
+    --acc-dark: #34d399;
+    --bdr:      #1f4339;
 
-    --body-background-fill:        #ffffff    !important;
-    --background-fill-primary:     #ffffff    !important;
-    --background-fill-secondary:   #f6f8fa    !important;
-    --border-color-primary:        #d0d7de    !important;
-    --color-accent:                #0969da    !important;
-    --block-background-fill:       #ffffff    !important;
-    --block-border-color:          #d0d7de    !important;
-    --block-label-background-fill: #eaeef2    !important;
-    --block-label-text-color:      #57606a    !important;
-    --block-title-text-color:      #1f2328    !important;
-    --input-background-fill:       #f6f8fa    !important;
-    --input-border-color:          #d0d7de    !important;
-    --body-text-color:             #1f2328    !important;
-    --body-text-color-subdued:     #57606a    !important;
-    --table-even-background-fill:  #f6f8fa    !important;
-    --table-odd-background-fill:   #ffffff    !important;
-    --panel-background-fill:       #f6f8fa    !important;
-    --panel-border-color:          #d0d7de    !important;
-    --prose-text-color:            #1f2328    !important;
-    --prose-header-text-color:     #1f2328    !important;
-    --code-background-fill:        #eaeef2    !important;
-    --section-header-text-color:   #1f2328    !important;
+    --body-background-fill:        #071411 !important;
+    --background-fill-primary:     #071411 !important;
+    --background-fill-secondary:   #0d1f1b !important;
+    --border-color-primary:        #1f4339 !important;
+    --color-accent:                #10b981 !important;
+    --block-background-fill:       #0d1f1b !important;
+    --block-border-color:          #1f4339 !important;
+    --block-label-background-fill: #142e27 !important;
+    --block-label-text-color:      #8ab0a4 !important;
+    --block-title-text-color:      #e6f4ef !important;
+    --input-background-fill:       #142e27 !important;
+    --input-border-color:          #1f4339 !important;
+    --body-text-color:             #e6f4ef !important;
+    --body-text-color-subdued:     #8ab0a4 !important;
+    --table-even-background-fill:  #0d1f1b !important;
+    --table-odd-background-fill:   #071411 !important;
+    --panel-background-fill:       #0d1f1b !important;
+    --panel-border-color:          #1f4339 !important;
+    --prose-text-color:            #cbe4db !important;
+    --prose-header-text-color:     #e6f4ef !important;
+    --code-background-fill:        #142e27 !important;
+    --section-header-text-color:   #e6f4ef !important;
 
-    --button-primary-background-fill:       linear-gradient(135deg,#0969da,#1a7fe8) !important;
-    --button-primary-background-fill-hover: linear-gradient(135deg,#1a7fe8,#0969da) !important;
-    --button-secondary-background-fill:     #eaeef2 !important;
-    --button-secondary-text-color:          #1f2328 !important;
-    --tab-item-selected-background-fill:    #eaeef2 !important;
-    --tab-item-selected-border-color:       #0969da !important;
-    --tab-item-text-color:                  #57606a !important;
-    --tab-item-selected-text-color:         #1f2328 !important;
+    --button-primary-background-fill:       linear-gradient(135deg,#059669,#10b981) !important;
+    --button-primary-background-fill-hover: linear-gradient(135deg,#10b981,#34d399) !important;
+    --button-secondary-background-fill:     #142e27 !important;
+    --button-secondary-text-color:          #e6f4ef !important;
+    --button-secondary-border-color:        #1f4339 !important;
+    --tab-item-selected-background-fill:    #142e27 !important;
+    --tab-item-selected-border-color:       #10b981 !important;
+    --tab-item-text-color:                  #8ab0a4 !important;
+    --tab-item-selected-text-color:         #e6f4ef !important;
 }
 
-html.theme-light,
-html.theme-light body,
-html.theme-light gradio-app,
-html.theme-light .gradio-container,
-html.theme-light .main,
-html.theme-light .contain,
-html.theme-light .wrap,
-html.theme-light .gradio-container > div {
-    background: #ffffff !important;
-    color: #1f2328 !important;
+html.theme-dark,
+html.theme-dark body,
+html.theme-dark gradio-app,
+html.theme-dark .gradio-container,
+html.theme-dark .main,
+html.theme-dark .contain,
+html.theme-dark .wrap,
+html.theme-dark .gradio-container > div {
+    background: #071411 !important;
+    color: #e6f4ef !important;
 }
 
 /* ══════════════════════
@@ -943,15 +1031,24 @@ body, html { font-family: 'DM Sans', sans-serif !important; }
 
 body, gradio-app, .gradio-container, .main {
     background: var(--bg) !important;
+    color: var(--wht) !important;
 }
 
 /* Upload area */
 [data-testid="image"], .upload-container {
     background: var(--card) !important;
-    border: 2px dashed var(--bdr) !important;
-    border-radius: 12px !important;
+    border: 2px dashed #93ccb5 !important;
+    border-radius: 14px !important;
+    transition: border-color 0.2s, box-shadow 0.2s !important;
 }
-[data-testid="image"]:hover { border-color: var(--acc) !important; }
+[data-testid="image"]:hover {
+    border-color: var(--acc) !important;
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12) !important;
+}
+html.theme-dark [data-testid="image"],
+html.theme-dark .upload-container {
+    border-color: #28594b !important;
+}
 
 /* Plot area */
 .gr-plot, .plot-container { background: transparent !important; }
@@ -965,7 +1062,7 @@ body, gradio-app, .gradio-container, .main {
 /* Markdown code */
 .prose code {
     background: var(--panel) !important;
-    color: var(--acc) !important;
+    color: var(--acc-dark) !important;
     font-family: 'Space Mono', monospace !important;
     padding: 0.1em 0.35em !important;
     border-radius: 4px !important;
@@ -997,139 +1094,271 @@ input[role="combobox"] {
     display: none !important;
 }
 
-/* ── Header ── */
+/* ── Medical Hero Header ── */
 .app-header {
     text-align: center;
-    padding: 1.8rem 1rem 1.2rem;
-    border-bottom: 1px solid var(--bdr);
-    margin-bottom: 1rem;
+    padding: 1.55rem 1.2rem 1.25rem;
+    background: linear-gradient(135deg, #ffffff 0%, #edf9f3 55%, #ffffff 100%);
+    border: 1px solid var(--bdr);
+    border-top: 4px solid #059669;
+    border-radius: 16px;
+    margin-bottom: 1.05rem;
     position: relative;
+    box-shadow: 0 8px 28px rgba(4, 120, 87, 0.07);
+}
+html.theme-dark .app-header {
+    background: linear-gradient(135deg, #0d1f1b 0%, #102a23 55%, #0d1f1b 100%) !important;
+    border-color: #1f4339 !important;
+    border-top-color: #10b981 !important;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28) !important;
+}
+.header-brand-row {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    margin-bottom: 0.35rem;
+}
+.med-emblem {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 3px 8px rgba(5, 150, 105, 0.2));
 }
 .app-title {
-    font-size: 2rem; font-weight: 700;
-    color: var(--wht); margin-bottom: 0.3rem;
+    font-size: 1.95rem;
+    font-weight: 800;
+    color: var(--wht);
+    letter-spacing: -0.02em;
+    line-height: 1.15;
 }
 .app-sub {
     font-family: 'Space Mono', monospace;
-    font-size: 0.72rem; color: var(--acc);
-    letter-spacing: 3px; text-transform: uppercase;
-    margin-bottom: 0.8rem;
+    font-size: 0.72rem;
+    color: var(--acc-dark);
+    letter-spacing: 2.6px;
+    text-transform: uppercase;
+    margin-bottom: 0.55rem;
+    font-weight: 700;
+}
+.ecg-divider {
+    display: flex;
+    justify-content: center;
+    margin: 0.2rem auto 0.65rem;
+    opacity: 0.85;
+}
+.ecg-divider svg {
+    width: 220px;
+    height: 20px;
 }
 .tag-row {
     display: flex; justify-content: center;
-    gap: 0.45rem; flex-wrap: wrap; margin-bottom: 0.4rem;
+    gap: 0.45rem; flex-wrap: wrap; margin-bottom: 0.2rem;
 }
 .tag {
-    padding: 0.2rem 0.7rem; border-radius: 20px;
+    padding: 0.22rem 0.75rem; border-radius: 999px;
     font-family: 'Space Mono', monospace;
     font-size: 0.7rem; font-weight: 700;
 }
-.t-c{background:#3f1b1b;color:#ef4444;border:1px solid #ef4444;}
-.t-n{background:#1b3f1b;color:#22c55e;border:1px solid #22c55e;}
-.t-p{background:#1b2a3f;color:#3b82f6;border:1px solid #3b82f6;}
-.t-t{background:#3f2f1b;color:#f59e0b;border:1px solid #f59e0b;}
-.t-a{background:#1b3a1b;color:#22c55e;border:1px solid #22c55e;}
+.t-c { background:#fef2f2; color:#b91c1c; border:1px solid #fca5a5; }
+.t-n { background:#ecfdf5; color:#047857; border:1px solid #6ee7b7; }
+.t-p { background:#eff6ff; color:#1d4ed8; border:1px solid #93c5fd; }
+.t-t { background:#fffbeb; color:#b45309; border:1px solid #fcd34d; }
+.t-a { background:#ecfdf5; color:#047857; border:1px solid #6ee7b7; }
 
-html.theme-light .app-header { background:#ffffff !important; border-bottom-color:#d0d7de !important; }
-html.theme-light .app-title  { color:#0f172a !important; }
-html.theme-light .app-sub    { color:#0f172a !important; }
-html.theme-light .t-c { background:#fee2e2 !important; color:#991b1b !important; border-color:#ef4444 !important; }
-html.theme-light .t-n { background:#dcfce7 !important; color:#166534 !important; border-color:#22c55e !important; }
-html.theme-light .t-p { background:#dbeafe !important; color:#1e40af !important; border-color:#3b82f6 !important; }
-html.theme-light .t-t { background:#fef3c7 !important; color:#92400e !important; border-color:#f59e0b !important; }
-html.theme-light .t-a { background:#dcfce7 !important; color:#166534 !important; border-color:#22c55e !important; }
-html.theme-light .best-note { color:#0f172a !important; }
-html.theme-light .best-note .star { background:#dcfce7 !important; color:#166534 !important; border-color:#22c55e !important; }
-html.theme-light #theme-toggle { background:#f8fafc !important; color:#0f172a !important; border-color:#0f172a !important; }
+html.theme-dark .t-c { background:#3b161a !important; color:#fca5a5 !important; border-color:#ef4444 !important; }
+html.theme-dark .t-n { background:#0d3326 !important; color:#6ee7b7 !important; border-color:#10b981 !important; }
+html.theme-dark .t-p { background:#11263d !important; color:#93c5fd !important; border-color:#38bdf8 !important; }
+html.theme-dark .t-t { background:#3a2711 !important; color:#fcd34d !important; border-color:#f59e0b !important; }
+html.theme-dark .t-a { background:#0d3326 !important; color:#6ee7b7 !important; border-color:#10b981 !important; }
 
 .best-note {
     font-family: 'Space Mono', monospace;
-    font-size: 0.7rem; color: var(--mut);
+    font-size: 0.7rem; color: var(--acc-dark);
+    font-weight: 700;
     margin: 0.2rem 0 0.4rem;
     display: flex; align-items: center; gap: 0.4rem;
 }
 .best-note .star {
-    background: #1b3a1b; color: #22c55e;
-    border: 1px solid #22c55e; border-radius: 6px;
+    background: #ecfdf5; color: #047857;
+    border: 1px solid #6ee7b7; border-radius: 6px;
     padding: 0.1rem 0.4rem; font-weight: 700;
 }
 
 #theme-toggle {
-    position: absolute; right: 1rem; top: 1.5rem;
-    background: var(--panel); color: var(--wht);
-    border: 1px solid var(--bdr); border-radius: 8px;
+    position: absolute; right: 1rem; top: 1.15rem;
+    background: var(--card); color: var(--wht);
+    border: 1px solid var(--bdr); border-radius: 9px;
     padding: 0.35rem 0.75rem; cursor: pointer;
     font-family: 'Space Mono', monospace;
-    font-size: 0.75rem; font-weight: 700;
-    transition: border-color 0.2s, color 0.2s;
+    font-size: 0.74rem; font-weight: 700;
+    transition: border-color 0.2s, color 0.2s, background 0.2s;
     z-index: 100;
 }
-#theme-toggle:hover { border-color: var(--acc); color: var(--acc); }
+#theme-toggle:hover {
+    border-color: var(--acc);
+    color: var(--acc-dark);
+    background: var(--panel);
+}
 
 /* Metrics table */
 .mtable { width:100%; border-collapse:collapse; font-family:'Space Mono',monospace; font-size:0.8rem; }
-.mtable th { background:var(--panel); color:var(--acc); padding:0.5rem 0.8rem; text-align:left; border:1px solid var(--bdr); }
-.mtable td { padding:0.45rem 0.8rem; border:1px solid var(--bdr); color:var(--wht); }
-.mtable tr:nth-child(even) td { background:var(--card); }
-.mtable tr:nth-child(odd)  td { background:var(--bg); }
-.mtable .best td { color:#22c55e !important; font-weight:700; }
-
-html.theme-light .t-c{background:#ffebe9;color:#b42318;border-color:#ef4444;}
-html.theme-light .t-n{background:#dafbe1;color:#116329;border-color:#22c55e;}
-html.theme-light .t-p{background:#ddf4ff;color:#0969da;border-color:#3b82f6;}
-html.theme-light .t-t{background:#fff8c5;color:#7d4e00;border-color:#f59e0b;}
-html.theme-light .t-a{background:#dafbe1;color:#116329;border-color:#22c55e;}
+.mtable th { background:var(--panel); color:var(--acc-dark); padding:0.55rem 0.85rem; text-align:left; border:1px solid var(--bdr); }
+.mtable td { padding:0.48rem 0.85rem; border:1px solid var(--bdr); color:var(--wht); }
+.mtable tr:nth-child(even) td { background:var(--bg); }
+.mtable tr:nth-child(odd)  td { background:var(--card); }
+.mtable .best td { color:#047857 !important; font-weight:700; background:#ecfdf5 !important; }
+html.theme-dark .mtable .best td { color:#34d399 !important; background:#0d3326 !important; }
 
 /* Clean HTML report */
-.report-card { background:var(--bg); color:var(--wht); font-family:'DM Sans',sans-serif; padding:1rem 0.2rem; }
-.report-title { display:flex; align-items:center; gap:0.6rem; font-size:1.45rem; font-weight:700; margin-bottom:1rem; }
-.status-dot { width:22px; height:22px; border-radius:999px; display:inline-block; box-shadow:0 0 14px currentColor; }
-.metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:0.75rem; margin-bottom:1.4rem; }
-.metric-box { background:var(--card); border:1px solid var(--bdr); border-radius:12px; padding:0.85rem 1rem; }
-.metric-box span { display:block; color:var(--mut); font-size:0.78rem; margin-bottom:0.35rem; text-transform:uppercase; letter-spacing:0.08em; }
+.report-card { background:var(--card); color:var(--wht); font-family:'DM Sans',sans-serif; padding:1rem 0.35rem; }
+.report-title { display:flex; align-items:center; gap:0.65rem; font-size:1.45rem; font-weight:700; margin-bottom:1rem; color:var(--wht); }
+.status-dot { width:20px; height:20px; border-radius:999px; display:inline-block; box-shadow:0 0 12px currentColor; }
+.metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:0.75rem; margin-bottom:1.35rem; }
+.metric-box { background:var(--bg); border:1px solid var(--bdr); border-radius:12px; padding:0.85rem 1rem; }
+.metric-box span { display:block; color:var(--mut); font-size:0.76rem; margin-bottom:0.35rem; text-transform:uppercase; letter-spacing:0.08em; font-weight:600; }
 .metric-box strong { display:flex; align-items:center; gap:0.4rem; color:var(--wht); font-size:1rem; }
 .metric-box small { color:var(--mut); font-size:0.82rem; }
 .metric-box i { width:13px; height:13px; border-radius:999px; display:inline-block; }
 .report-section { border-top:1px solid var(--bdr); padding-top:1rem; margin-top:1rem; }
 .report-section h3 { margin:0 0 0.9rem; font-size:1.05rem; color:var(--wht); }
 .prob-list { display:flex; flex-direction:column; gap:0.65rem; }
-.prob-row { display:grid; grid-template-columns:150px 1fr 80px; align-items:center; gap:0.75rem; background:var(--card); border:1px solid var(--bdr); border-radius:12px; padding:0.65rem 0.75rem; }
-.prob-row.best { border-color:var(--acc); box-shadow:inset 3px 0 0 var(--acc); }
-.prob-name { display:flex; align-items:center; gap:0.5rem; font-family:'Space Mono',monospace; font-size:0.82rem; color:var(--wht); }
+.prob-row { display:grid; grid-template-columns:150px 1fr 80px; align-items:center; gap:0.75rem; background:var(--bg); border:1px solid var(--bdr); border-radius:12px; padding:0.65rem 0.8rem; }
+.prob-row.best { border-color:var(--acc); box-shadow:inset 4px 0 0 var(--acc); background:#edf9f3; }
+html.theme-dark .prob-row.best { background:#0f2b23 !important; }
+.prob-name { display:flex; align-items:center; gap:0.5rem; font-family:'Space Mono',monospace; font-size:0.82rem; color:var(--wht); font-weight:600; }
 .prob-dot { width:10px; height:10px; border-radius:999px; display:inline-block; }
-.prob-track { height:16px; background:var(--panel); border:1px solid var(--bdr); border-radius:999px; overflow:hidden; }
+.prob-track { height:14px; background:var(--panel); border:1px solid var(--bdr); border-radius:999px; overflow:hidden; }
 .prob-fill { height:100%; border-radius:999px; }
 .prob-value { text-align:right; font-weight:700; color:var(--wht); }
 .report-table { width:100%; border-collapse:collapse; overflow:hidden; border-radius:12px; }
 .report-table th, .report-table td { padding:0.65rem 0.8rem; border:1px solid var(--bdr); color:var(--wht); }
-.report-table th { background:var(--panel); color:var(--acc); text-align:left; }
-.report-note { margin-top:1.4rem; padding-top:1rem; border-top:1px solid var(--bdr); color:var(--mut); font-style:italic; font-size:0.86rem; line-height:1.55; }
+.report-table th { background:var(--panel); color:var(--acc-dark); text-align:left; }
+.report-note {
+    margin-top:1.35rem; padding:0.85rem 1rem;
+    border-top:none; border-left:3px solid var(--acc);
+    background:var(--bg); border-radius:0 10px 10px 0;
+    color:var(--mut); font-style:italic; font-size:0.85rem; line-height:1.55;
+}
 .report-summary {
-    color: var(--wht); opacity: 0.9; font-size: 0.94rem; line-height: 1.55;
-    margin: -0.35rem 0 1.15rem; padding: 0.7rem 0.9rem;
-    background: var(--card); border: 1px solid var(--bdr); border-radius: 10px;
+    color: var(--wht); font-size: 0.94rem; line-height: 1.55;
+    margin: -0.3rem 0 1.15rem; padding: 0.75rem 0.95rem;
+    background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px;
 }
+html.theme-dark .report-summary {
+    background: #0f2b23 !important; border-color: #1f5c4a !important;
+}
+
+/* ── Welcome Card + Real Thesis Visual Gallery ── */
 .empty-report {
-    text-align: center; padding: 2.4rem 1.4rem !important;
+    text-align: center; padding: 1.35rem 1rem 1.2rem !important;
 }
-.empty-icon { font-size: 2.6rem; margin-bottom: 0.6rem; opacity: 0.85; }
-.empty-title { font-size: 1.25rem; font-weight: 700; color: var(--wht); margin-bottom: 0.45rem; }
-.empty-sub { color: var(--mut); font-size: 0.94rem; max-width: 480px; margin: 0 auto 1rem; line-height: 1.55; }
+.empty-badge {
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0;
+    border-radius: 999px; padding: 0.28rem 0.85rem;
+    font-family: 'Space Mono', monospace; font-size: 0.72rem; font-weight: 700;
+    margin-bottom: 0.75rem;
+}
+html.theme-dark .empty-badge {
+    background: #0d3326 !important; color: #6ee7b7 !important; border-color: #1f5c4a !important;
+}
+.pulse-dot {
+    width: 8px; height: 8px; border-radius: 999px;
+    background: #059669; display: inline-block;
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.25);
+}
+.empty-title { font-size: 1.3rem; font-weight: 800; color: var(--wht); margin-bottom: 0.45rem; }
+.empty-sub { color: var(--mut); font-size: 0.92rem; max-width: 540px; margin: 0 auto 1.15rem; line-height: 1.55; }
+
+.thesis-gallery {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.85rem;
+    margin: 0 auto 1.15rem;
+    text-align: left;
+}
+.thesis-card {
+    background: var(--bg);
+    border: 1px solid var(--bdr);
+    border-radius: 12px;
+    padding: 0.65rem;
+    transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.thesis-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--acc);
+    box-shadow: 0 8px 20px rgba(5, 150, 105, 0.1);
+}
+.thesis-media {
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #0f172a;
+    aspect-ratio: 1 / 1;
+    margin-bottom: 0.55rem;
+    border: 1px solid var(--bdr);
+}
+.gradio-container .thesis-media img.thesis-thumb,
+.gradio-container .thesis-media svg.thesis-fallback-svg,
+.thesis-thumb, .thesis-fallback-svg {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    display: block !important;
+}
+.thesis-step {
+    position: absolute;
+    top: 7px; left: 7px;
+    background: rgba(4, 120, 87, 0.92);
+    color: #ffffff;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0.16rem 0.45rem;
+    border-radius: 6px;
+}
+.thesis-card-title {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--wht);
+    margin-bottom: 0.18rem;
+}
+.thesis-card-desc {
+    font-size: 0.76rem;
+    color: var(--mut);
+    line-height: 1.4;
+}
+
 .empty-hint {
-    display: inline-block; color: var(--mut); font-size: 0.82rem;
-    background: var(--card); border: 1px solid var(--bdr); border-radius: 10px;
-    padding: 0.55rem 0.95rem; line-height: 1.5;
+    display: inline-block; color: var(--acc-dark); font-size: 0.82rem;
+    background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px;
+    padding: 0.55rem 1rem; line-height: 1.5;
 }
+html.theme-dark .empty-hint {
+    background: #0d3326 !important; color: #a7f3d0 !important; border-color: #1f5c4a !important;
+}
+
 .details-toggle-btn button,
 button.details-toggle-btn {
-    border: 1px solid var(--acc) !important;
-    color: var(--acc) !important;
-    background: transparent !important;
-    font-weight: 600 !important;
+    border: 1.5px solid var(--acc) !important;
+    color: var(--acc-dark) !important;
+    background: #ffffff !important;
+    font-weight: 700 !important;
 }
 .details-toggle-btn button:hover,
 button.details-toggle-btn:hover {
-    background: rgba(88, 166, 255, 0.12) !important;
+    background: #ecfdf5 !important;
+}
+html.theme-dark .details-toggle-btn button,
+html.theme-dark button.details-toggle-btn {
+    background: transparent !important;
+    color: #34d399 !important;
+    border-color: #10b981 !important;
+}
+html.theme-dark .details-toggle-btn button:hover,
+html.theme-dark button.details-toggle-btn:hover {
+    background: rgba(16, 185, 129, 0.14) !important;
 }
 .tech-controls-box {
     margin-top: 0.45rem !important;
@@ -1141,7 +1370,8 @@ button.details-toggle-btn:hover {
     font-size: 0.72rem;
     letter-spacing: 1.5px;
     text-transform: uppercase;
-    color: var(--acc);
+    color: var(--acc-dark);
+    font-weight: 700;
     margin: 0.25rem 0 0.35rem;
 }
 
@@ -1155,23 +1385,19 @@ button.details-toggle-btn:hover {
     font-family:'Space Mono',monospace;
     font-size:0.86rem;
     line-height:1.8;
-    box-shadow:0 8px 24px rgba(0,0,0,0.18);
+    box-shadow:0 6px 20px rgba(4, 120, 87, 0.06);
 }
-.model-status .best-line { color:#22c55e; font-weight:800; font-size:0.9rem; margin-bottom:0.25rem; }
+.model-status .best-line { color:#047857; font-weight:800; font-size:0.9rem; margin-bottom:0.25rem; }
 .model-status .selected-line {
-    color:#ffffff !important; font-weight:800; font-size:0.9rem;
-    background:rgba(88,166,255,0.12); border:1px solid rgba(88,166,255,0.28);
+    color:#0f2922 !important; font-weight:800; font-size:0.9rem;
+    background:#ecfdf5; border:1px solid #6ee7b7;
     border-radius:8px; padding:0.35rem 0.5rem; margin:0.25rem 0;
 }
-.model-status .note-line { color:#c9d1d9 !important; font-size:0.78rem; line-height:1.65; }
-
-html.theme-light .model-status { background:linear-gradient(180deg,#ffffff,#f6f8fa) !important; border-color:#d0d7de !important; box-shadow:0 8px 22px rgba(31,35,40,0.08); }
-html.theme-light .model-status .best-line { color:#116329 !important; }
-html.theme-light .model-status .selected-line { color:#0b1f33 !important; background:#ddf4ff !important; border-color:#54aeff !important; }
-html.theme-light .model-status .note-line { color:#24292f !important; }
+.model-status .note-line { color:var(--mut) !important; font-size:0.78rem; line-height:1.65; }
+html.theme-dark .model-status .best-line { color:#34d399 !important; }
+html.theme-dark .model-status .selected-line { color:#e6f4ef !important; background:#0d3326 !important; border-color:#10b981 !important; }
 
 /* ── Fix 3: Hide empty/broken plot placeholder images ── */
-/* Gradio shows a "broken image" icon when gr.Plot has no data yet */
 .gr-plot img,
 .plot-container img,
 [data-testid="plot"] img,
@@ -1179,7 +1405,6 @@ html.theme-light .model-status .note-line { color:#24292f !important; }
 .result-section .plot-container img {
     display: none !important;
 }
-/* Only show images that are actual rendered plot outputs (have real src) */
 .gr-plot canvas,
 .plot-container canvas {
     display: block !important;
@@ -1216,7 +1441,7 @@ html.theme-light .model-status .note-line { color:#24292f !important; }
     border-radius:14px !important;
     overflow:hidden !important;
     background:var(--card) !important;
-    box-shadow:0 10px 30px rgba(0,0,0,0.16) !important;
+    box-shadow:0 8px 26px rgba(4, 120, 87, 0.06) !important;
     margin-bottom:0.75rem !important;
 }
 .result-section > div:first-child,
@@ -1226,21 +1451,18 @@ html.theme-light .model-status .note-line { color:#24292f !important; }
     color:var(--wht) !important;
     font-weight:800 !important;
 }
-html.theme-light .result-section { background:#ffffff !important; border-color:#d0d7de !important; box-shadow:0 10px 28px rgba(31,35,40,0.08) !important; }
-html.theme-light .result-section > div:first-child,
-html.theme-light .result-section summary,
-html.theme-light .result-section .label-wrap { background:#f6f8fa !important; color:#1f2328 !important; }
+html.theme-dark .result-section {
+    background:#0d1f1b !important;
+    border-color:#1f4339 !important;
+    box-shadow:0 10px 28px rgba(0,0,0,0.28) !important;
+}
 
 /* ══════════════════════
    FULL-WIDTH CONSISTENCY — all blocks equal width on mobile
    ══════════════════════ */
-
-/* Universal box-sizing */
 *, *::before, *::after {
     box-sizing: border-box !important;
 }
-
-/* Gradio's internal wrappers — all same width */
 gradio-app,
 gradio-app > div,
 .gradio-container,
@@ -1252,8 +1474,6 @@ gradio-app > div,
     width: 100% !important;
     overflow-x: hidden !important;
 }
-
-/* Block elements inside gradio must not add unexpected margins */
 .block, .form, .gr-block,
 .gr-box, .gr-panel {
     width: 100% !important;
@@ -1265,20 +1485,15 @@ gradio-app > div,
 /* ══════════════════════
    MOBILE RESPONSIVE — COMPLETE
    ══════════════════════ */
-
-/* Prevent horizontal scroll on the whole page */
 html, body {
     max-width: 100vw !important;
     overflow-x: hidden !important;
 }
-
 .gradio-container {
     max-width: 100vw !important;
     overflow-x: hidden !important;
     box-sizing: border-box !important;
 }
-
-/* All plots/images must stay in bounds */
 .gr-plot,
 .plot-container,
 .gradio-container canvas,
@@ -1287,20 +1502,14 @@ html, body {
     max-width: 100% !important;
     height: auto !important;
 }
-
-/* Scrollable plots if rendered larger than viewport */
 .gr-plot,
 .plot-container {
     overflow-x: auto !important;
 }
-
-/* Touch-friendly buttons */
 button, .gr-button {
     min-height: 44px !important;
     touch-action: manipulation !important;
 }
-
-/* Tabs: horizontal scroll on narrow screens */
 [role="tablist"],
 .tabs > .tab-nav,
 .tab-nav {
@@ -1317,11 +1526,7 @@ button, .gr-button {
 
 /* ── Tablet (≤960px) ── */
 @media (max-width: 960px) {
-    .gradio-container {
-        padding: 0.65rem !important;
-    }
-
-    /* Stack the two-column layout vertically */
+    .gradio-container { padding: 0.65rem !important; }
     .gradio-container .gradio-row,
     .gradio-container [class*="row"] {
         flex-direction: column !important;
@@ -1335,24 +1540,21 @@ button, .gr-button {
         flex: 0 0 100% !important;
         min-width: 0 !important;
     }
-
-    /* Header */
     .app-header {
-        padding: 3rem 0.75rem 0.9rem !important;
+        padding: 3rem 0.75rem 0.95rem !important;
         text-align: center !important;
     }
+    .med-emblem { width: 34px !important; height: 34px !important; }
     .app-title {
-        font-size: clamp(1.25rem, 5.5vw, 1.85rem) !important;
+        font-size: clamp(1.2rem, 5.2vw, 1.8rem) !important;
         text-align: center !important;
-        padding: 0 !important;
     }
     .app-sub {
-        font-size: clamp(0.5rem, 2.4vw, 0.7rem) !important;
-        text-align: center !important;
-        letter-spacing: 1.8px !important;
+        font-size: clamp(0.5rem, 2.3vw, 0.7rem) !important;
+        letter-spacing: 1.6px !important;
     }
     .tag-row { justify-content: center !important; }
-    .tag { font-size: 0.55rem !important; padding: 0.14rem 0.42rem !important; }
+    .tag { font-size: 0.58rem !important; padding: 0.16rem 0.48rem !important; }
 
     #theme-toggle {
         top: 0.55rem !important;
@@ -1360,28 +1562,11 @@ button, .gr-button {
         padding: 0.3rem 0.6rem !important;
         font-size: 0.64rem !important;
     }
-
-    /* Model status */
-    .model-status {
-        font-size: 0.76rem !important;
-        padding: 0.75rem !important;
-        line-height: 1.6 !important;
-    }
-    .model-status .best-line  { font-size: 0.82rem !important; }
-    .model-status .selected-line {
-        font-size: 0.76rem !important;
-        word-break: break-word !important;
-        padding: 0.4rem 0.5rem !important;
-    }
-    .model-status .note-line { font-size: 0.7rem !important; }
-
-    /* Result sections */
     .results-column { width: 100% !important; gap: 0.9rem !important; }
     .result-section { width: 100% !important; margin: 0 0 0.75rem !important; }
     .result-section .gr-plot,
     .result-section .plot-container { min-height: 200px !important; }
 
-    /* Report card */
     .report-card { padding: 0.8rem !important; font-size: 0.86rem !important; }
     .report-title { font-size: 1.15rem !important; }
     .metric-grid { grid-template-columns: 1fr 1fr !important; gap: 0.5rem !important; }
@@ -1393,64 +1578,37 @@ button, .gr-button {
         padding: 0.5rem !important;
     }
     .prob-name { font-size: 0.75rem !important; }
-
-    /* Metrics table: force horizontal scroll */
     .mtable { min-width: 520px !important; font-size: 0.68rem !important; }
     .mtable th, .mtable td { padding: 0.32rem 0.5rem !important; }
-
-    [role="tab"], .tab-nav button { font-size: 0.78rem !important; padding: 0.5rem 0.65rem !important; }
-
-    /* Upload area */
     [data-testid="image"], .upload-container { min-height: 200px !important; }
-
-    /* Dropdown */
     .gr-dropdown, .gr-dropdown * { font-size: 0.9rem !important; }
-
-    /* How-to markdown */
     .gradio-container .prose,
     .gradio-container .markdown { font-size: 0.87rem !important; }
 }
 
-/* ── Mobile (≤520px) ── */
-@media (max-width: 520px) {
+/* ── Mobile (≤580px) ── */
+@media (max-width: 580px) {
     .gradio-container { padding: 0.45rem !important; }
-
-    .app-header { padding-top: 3.5rem !important; }
-    .app-title {
-        font-size: clamp(1.3rem, 7.5vw, 1.75rem) !important;
-        text-align: center !important;
-    }
-    .app-sub { letter-spacing: 1.4px !important; }
-
-    /* On very small screens, 3-col prob layout breaks — go single col */
-    .prob-row {
-        grid-template-columns: 1fr !important;
-        gap: 0.3rem !important;
-    }
+    .app-header { padding-top: 3.3rem !important; }
+    .header-brand-row { gap: 0.45rem !important; }
+    .app-title { font-size: clamp(1.2rem, 6.8vw, 1.65rem) !important; }
+    .app-sub { letter-spacing: 1.2px !important; }
+    .thesis-gallery { grid-template-columns: 1fr !important; max-width: 300px; }
+    .prob-row { grid-template-columns: 1fr !important; gap: 0.3rem !important; }
     .prob-value { text-align: left !important; }
     .prob-track { height: 12px !important; }
-
     .metric-grid { grid-template-columns: 1fr !important; }
-
     .report-title { font-size: 1rem !important; }
     .status-dot { width: 16px !important; height: 16px !important; }
-
-    .model-status { font-size: 0.68rem !important; }
-    .model-status .best-line { font-size: 0.76rem !important; }
-    .model-status .selected-line { font-size: 0.68rem !important; }
-
     [data-testid="image"], .upload-container { min-height: 175px !important; }
-
     .result-section .gr-plot,
     .result-section .plot-container { min-height: 175px !important; }
-
     .best-note { font-size: 0.62rem !important; }
-    .tag { font-size: 0.5rem !important; padding: 0.12rem 0.38rem !important; }
+    .tag { font-size: 0.52rem !important; padding: 0.14rem 0.4rem !important; }
 }
 
 footer { display: none !important; }
 """
-
 # ── HTML (built dynamically from whatever's actually loaded/measured — no
 #    hardcoded numbers that go stale after retraining) ───────────────────
 _DISPLAY_NAME = {
@@ -1462,9 +1620,27 @@ _ENSEMBLE_CSV_NAME = "Weighted Average Ensemble"  # row name chest_xray_detectio
 
 HEADER_HTML = """
 <div class="app-header">
-    <button id="theme-toggle">☀️ Light</button>
-    <div class="app-title">🫁 Chest X-Ray Disease Detection</div>
-    <div class="app-sub">AI-Powered Diagnostic Assistant &middot; Deep Learning</div>
+    <button id="theme-toggle">🌙 Dark</button>
+    <div class="header-brand-row">
+        <svg class="med-emblem" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="2"/>
+            <path d="M32 14v18" stroke="#047857" stroke-width="3" stroke-linecap="round"/>
+            <path d="M32 23c-3 0-6 2-8 5-5 7-7 16-6 21 0.5 2.5 2.5 3.5 5 3 4-0.8 7-3.5 7-7.5V28"
+                  fill="#10b981" fill-opacity="0.22" stroke="#047857" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M32 23c3 0 6 2 8 5 5 7 7 16 6 21-0.5 2.5-2.5 3.5-5 3-4-0.8-7-3.5-7-7.5V28"
+                  fill="#10b981" fill-opacity="0.22" stroke="#047857" stroke-width="2.5" stroke-linejoin="round"/>
+            <circle cx="49" cy="15" r="8" fill="#059669"/>
+            <path d="M49 11.5v7M45.5 15h7" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+        <div class="app-title">Chest X-Ray Disease Detection</div>
+    </div>
+    <div class="app-sub">AI-Assisted Clinical Screening &middot; Deep Learning</div>
+    <div class="ecg-divider" aria-hidden="true">
+        <svg viewBox="0 0 220 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M0 10 H72 L80 10 L86 3 L93 17 L100 6 L106 10 H118 L124 10 L130 4 L137 16 L143 10 H220"
+                  stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+    </div>
     <div class="tag-row">
         <span class="tag t-c">COVID-19</span>
         <span class="tag t-n">NORMAL</span>
@@ -1578,33 +1754,33 @@ def model_status_html(model_key):
     </div>
     """
 
-dark_theme = gr.themes.Base(
-    primary_hue=gr.themes.colors.blue,
+medical_theme = gr.themes.Base(
+    primary_hue=gr.themes.colors.emerald,
     neutral_hue=gr.themes.colors.slate,
     font=[gr.themes.GoogleFont("DM Sans"), "sans-serif"],
     font_mono=[gr.themes.GoogleFont("Space Mono"), "monospace"],
 ).set(
-    body_background_fill="#0d1117",
-    body_background_fill_dark="#0d1117",
-    body_text_color="#e6edf3",
-    body_text_color_subdued="#8b949e",
-    background_fill_primary="#161b22",
-    background_fill_secondary="#21262d",
-    border_color_primary="#30363d",
-    block_background_fill="#161b22",
-    block_border_color="#30363d",
-    block_label_background_fill="#21262d",
-    block_label_text_color="#8b949e",
-    block_title_text_color="#e6edf3",
-    input_background_fill="#21262d",
-    input_border_color="#30363d",
-    button_primary_background_fill="linear-gradient(135deg,#1f6feb,#388bfd)",
-    button_primary_background_fill_hover="linear-gradient(135deg,#388bfd,#58a6ff)",
+    body_background_fill="#f4faf7",
+    body_background_fill_dark="#f4faf7",
+    body_text_color="#0f2922",
+    body_text_color_subdued="#4b6b62",
+    background_fill_primary="#f4faf7",
+    background_fill_secondary="#ffffff",
+    border_color_primary="#cde4d9",
+    block_background_fill="#ffffff",
+    block_border_color="#cde4d9",
+    block_label_background_fill="#e8f5ef",
+    block_label_text_color="#047857",
+    block_title_text_color="#0f2922",
+    input_background_fill="#f8fcfa",
+    input_border_color="#cde4d9",
+    button_primary_background_fill="linear-gradient(135deg,#047857,#059669)",
+    button_primary_background_fill_hover="linear-gradient(135deg,#059669,#10b981)",
     button_primary_text_color="#ffffff",
-    button_secondary_background_fill="#21262d",
-    button_secondary_text_color="#e6edf3",
-    table_even_background_fill="#161b22",
-    table_odd_background_fill="#0d1117",
+    button_secondary_background_fill="#ffffff",
+    button_secondary_text_color="#0f2922",
+    table_even_background_fill="#f4faf7",
+    table_odd_background_fill="#ffffff",
 )
 
 # ── JS ────────────────────────────────────────────────────────
@@ -1672,24 +1848,24 @@ INIT_JS = """
         });
     };
 
-    /* ── Theme toggle ── */
-    const applyTheme = (isLight) => {
-        document.documentElement.classList.toggle('theme-light', isLight);
-        document.body.classList.toggle('theme-light', isLight);
+    /* ── Theme toggle (defaults to White + Medical Green Light Mode) ── */
+    const applyTheme = (isDark) => {
+        document.documentElement.classList.toggle('theme-dark', isDark);
+        document.body.classList.toggle('theme-dark', isDark);
         const app = document.querySelector('gradio-app');
-        if (app) app.classList.toggle('theme-light', isLight);
+        if (app) app.classList.toggle('theme-dark', isDark);
         const btn = document.getElementById('theme-toggle');
-        if (btn) btn.textContent = isLight ? '🌙 Dark' : '☀️ Light';
-        localStorage.setItem('cxr-theme', isLight ? 'light' : 'dark');
+        if (btn) btn.textContent = isDark ? '☀️ Light' : '🌙 Dark';
+        localStorage.setItem('cxr-theme-medical', isDark ? 'dark' : 'light');
     };
 
     const bindToggle = () => {
         const btn = document.getElementById('theme-toggle');
         if (!btn || btn.dataset.bound === 'true') return;
         btn.dataset.bound = 'true';
-        applyTheme(localStorage.getItem('cxr-theme') === 'light');
+        applyTheme(localStorage.getItem('cxr-theme-medical') === 'dark');
         btn.addEventListener('click', () => {
-            applyTheme(!document.documentElement.classList.contains('theme-light'));
+            applyTheme(!document.documentElement.classList.contains('theme-dark'));
         });
     };
 
@@ -2209,7 +2385,7 @@ if __name__ == "__main__":
     demo.launch(
         server_name="0.0.0.0",
         server_port=int(os.environ.get("PORT") or os.environ.get("SERVER_PORT") or 32998),
-        theme=dark_theme,
+        theme=medical_theme,
         css=CSS,
         show_error=True,
     )
