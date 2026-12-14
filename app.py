@@ -1010,7 +1010,6 @@ def run_inference(image, model_choice, enable_cam=False):
             gr.update(visible=True),                # cmp_preview (SVG)
             gr.update(value=None, visible=False),   # seg_out
             gr.update(visible=True),                # seg_preview (SVG)
-            gr.update(visible=True),                # demo_btn
         )
 
     img_rgb = image.convert("RGB")
@@ -1027,7 +1026,6 @@ def run_inference(image, model_choice, enable_cam=False):
             _EMPTY_PROB_HTML, f'<div class="report-card">{msg}</div>', _EMPTY_BREAKDOWN_HTML,
             gr.update(value=None, visible=False), gr.update(visible=True),
             gr.update(value=None, visible=False), gr.update(visible=True),
-            gr.update(visible=False),
         )
 
     if use_ens:
@@ -1048,8 +1046,7 @@ def run_inference(image, model_choice, enable_cam=False):
                 _EMPTY_BREAKDOWN_HTML,
                 gr.update(value=None, visible=False), gr.update(visible=True),
                 gr.update(value=None, visible=False), gr.update(visible=True),
-                gr.update(visible=False),
-            )
+                )
         pred_c, avg = predict_single(mdl, inp)
         conf = float(avg[pred_c])
         per  = {model_choice: avg}
@@ -1080,7 +1077,6 @@ def run_inference(image, model_choice, enable_cam=False):
         gf_upd, gp_upd, pf, md, bf,
         gr.update(value=None, visible=False), gr.update(visible=True),
         gr.update(value=None, visible=False), gr.update(visible=True),
-        gr.update(visible=False),
     )
 
 # ── FIGURE HELPERS (White + Medical Green Clinical Palette) ──
@@ -3641,12 +3637,35 @@ INIT_JS = """
             }
         });
 
+        const scrollToSectionByText = (needle) => {
+            const targetNeedle = needle.toLowerCase();
+            setTimeout(() => {
+                const candidates = document.querySelectorAll('.result-section, details, [id*="accordion"]');
+                for (const el of candidates) {
+                    const txt = (el.textContent || '').trim().toLowerCase();
+                    if (txt.includes(targetNeedle)) {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        break;
+                    }
+                }
+            }, 140);
+        };
+
         document.addEventListener('click', (e) => {
             const detBtn = e.target && e.target.closest ? e.target.closest('#details-toggle-btn') : null;
             if (detBtn) {
                 e.preventDefault();
                 applyTech(!document.documentElement.classList.contains('tech-open'));
                 return;
+            }
+            const btnEl = e.target && e.target.closest ? e.target.closest('button') : null;
+            if (btnEl) {
+                const label = (btnEl.textContent || '').toLowerCase();
+                if (label.includes('grad-cam vs')) {
+                    scrollToSectionByText('grad-cam vs grad-cam++');
+                } else if (label.includes('lung segmentation') && !label.includes('↗')) {
+                    scrollToSectionByText('lung segmentation');
+                }
             }
         });
     }
@@ -3910,7 +3929,6 @@ def _toggle_gradcam(on, image, model_choice):
                 value=_blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap."),
                 visible=True,
             ),
-            gr.update(visible=False),
             gr.update(),
         )
     mdl = LOADED_MODELS[model_choice]
@@ -3925,7 +3943,6 @@ def _toggle_gradcam(on, image, model_choice):
     return (
         gr.update(visible=True, open=True),
         gr.update(value=gf, visible=True),
-        gr.update(visible=False),
         md,
     )
 
@@ -3939,7 +3956,6 @@ def _run_cam_compare_and_open(image, model_choice):
         )
     return (
         gr.update(value=run_cam_compare(image, model_choice), visible=True),
-        gr.update(visible=False),
         gr.update(open=True),
     )
 
@@ -3953,7 +3969,6 @@ def _run_seg_and_open(image):
         )
     return (
         gr.update(value=run_seg_panel(image), visible=True),
-        gr.update(visible=False),
         gr.update(open=True),
     )
 
@@ -4113,21 +4128,20 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 """)
 
     # ── EVENT WIRING ────────────────────────────────────────────
-    # Single 1-click Demo X-Ray loader (triggers image_input.change automatically & hides demo_btn)
+    # Single 1-click Demo X-Ray loader (stays visible; triggers image_input.change automatically)
     demo_btn.click(
-        fn=lambda: (_load_demo_xray(), gr.update(visible=False)),
+        fn=_load_demo_xray,
         inputs=[],
-        outputs=[image_input, demo_btn],
+        outputs=[image_input],
         show_progress="hidden",
     )
 
-    # Auto-predict on image upload/change (toggles SVG previews vs live outputs & Demo button)
+    # Auto-predict on image upload/change (toggles SVG previews vs live outputs)
     _inf_outputs = [
         gradcam_out, gradcam_preview,
         prob_out, result_out, breakdown_out,
         cmp_out, cmp_preview,
         seg_out, seg_preview,
-        demo_btn,
     ]
     image_input.change(
         fn=run_inference,
