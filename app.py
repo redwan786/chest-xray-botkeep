@@ -739,10 +739,39 @@ def _html_breakdown(per_model, single=False):
     """
 
 
+_SAMPLE_XRAYS = {
+    "COVID-19":     "sample_covid19.jpg",
+    "NORMAL":       "sample_normal.jpg",
+    "PNEUMONIA":    "sample_pneumonia.jpg",
+    "TUBERCULOSIS": "sample_tuberculosis.jpg",
+}
+
+
+def _load_sample_xray(sample_key):
+    """Load a genuine bundled thesis sample radiograph for 1-click live testing."""
+    fname = _SAMPLE_XRAYS.get(sample_key)
+    if not fname:
+        return None
+    path = os.path.join(_BASE, "assets", "samples", fname)
+    if not os.path.exists(path):
+        path = os.path.join(_BASE, "assets", "thesis_xray_input.jpg")
+    if not os.path.exists(path):
+        return None
+    try:
+        with Image.open(path) as im:
+            return im.convert("RGB").copy()
+    except Exception as e:
+        print(f"Sample X-ray load err ({sample_key}): {e}", flush=True)
+        return None
+
+
 def run_inference(image, model_choice, enable_cam=False):
     plt.close("all")
     if image is None:
-        return (None, _EMPTY_PROB_HTML, _WELCOME_REPORT_HTML, _EMPTY_BREAKDOWN_HTML, None, None)
+        return (
+            None, _EMPTY_PROB_HTML, _WELCOME_REPORT_HTML, _EMPTY_BREAKDOWN_HTML,
+            None, None, gr.update(visible=True),
+        )
 
     img_rgb = image.convert("RGB")
     raw_np  = np.array(img_rgb.resize((224,224))) / 255.0
@@ -753,7 +782,10 @@ def run_inference(image, model_choice, enable_cam=False):
 
     if model_choice == "no-model":
         msg = "No model is available yet. Train or restore the checkpoint files to enable inference."
-        return (None, _EMPTY_PROB_HTML, f'<div class="report-card">{msg}</div>', _EMPTY_BREAKDOWN_HTML, None, None)
+        return (
+            None, _EMPTY_PROB_HTML, f'<div class="report-card">{msg}</div>',
+            _EMPTY_BREAKDOWN_HTML, None, None, gr.update(visible=False),
+        )
 
     if use_ens:
         all_w, per = [], {}
@@ -769,7 +801,7 @@ def run_inference(image, model_choice, enable_cam=False):
         if mdl is None:
             return (
                 None, _EMPTY_PROB_HTML, f'<div class="report-card">{model_choice} not loaded.</div>',
-                _EMPTY_BREAKDOWN_HTML, None, None,
+                _EMPTY_BREAKDOWN_HTML, None, None, gr.update(visible=False),
             )
         pred_c, avg = predict_single(mdl, inp)
         conf = float(avg[pred_c])
@@ -791,7 +823,7 @@ def run_inference(image, model_choice, enable_cam=False):
     pf = _html_prob(avg, used)
     bf = _html_breakdown(per, single=(not use_ens))
     md = _build_md(pred, conf, avg, used, activation, per if use_ens else None)
-    return (gf, pf, md, bf, None, None)
+    return (gf, pf, md, bf, None, None, gr.update(visible=False))
 
 # ── FIGURE HELPERS (White + Medical Green Clinical Palette) ──
 BG   = "#ffffff"; CARD = "#f4faf7"; PANEL = "#d6eae1"
@@ -1802,6 +1834,87 @@ html.theme-dark #pull-lamp-switch.is-primed .pull-lamp-bulb {
     transform: translateY(0);
 }
 
+/* ── Quick-Test Sample X-Ray Tray (auto-hides once user loads an X-ray) ── */
+.sample-tray {
+    background: var(--panel-soft) !important;
+    border: 1px solid var(--bdr) !important;
+    border-radius: 11px !important;
+    padding: 0.52rem 0.6rem 0.58rem !important;
+    gap: 0.42rem !important;
+}
+.sample-tray-hdr-host,
+.sample-tray-hdr-host.block,
+.sample-tray-hdr-host > div,
+.sample-tray-hdr-host .html-container,
+.sample-tray-hdr-host .prose {
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+.sample-tray-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+}
+.sample-tray-title {
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--acc-dark) !important;
+}
+.sample-tray-sub {
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.6rem;
+    color: var(--mut) !important;
+}
+.sample-btn-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.38rem !important;
+}
+.sample-btn-grid > * {
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+}
+.sample-btn,
+.sample-btn button,
+button.sample-btn {
+    background: var(--card) !important;
+    color: var(--wht) !important;
+    border: 1px solid var(--bdr) !important;
+    border-radius: 8px !important;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.72rem !important;
+    font-weight: 700 !important;
+    min-height: 34px !important;
+    padding: 0.28rem 0.45rem !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+    transition: transform 0.14s, border-color 0.16s, background 0.16s, box-shadow 0.16s !important;
+}
+.sample-btn-c, .sample-btn-c button, button.sample-btn-c { border-left: 3.5px solid #dc2626 !important; }
+.sample-btn-n, .sample-btn-n button, button.sample-btn-n { border-left: 3.5px solid #059669 !important; }
+.sample-btn-p, .sample-btn-p button, button.sample-btn-p { border-left: 3.5px solid #0284c7 !important; }
+.sample-btn-t, .sample-btn-t button, button.sample-btn-t { border-left: 3.5px solid #d97706 !important; }
+
+.sample-btn:hover,
+.sample-btn button:hover,
+button.sample-btn:hover {
+    background: var(--panel) !important;
+    border-color: var(--acc) !important;
+    transform: translateY(-1px) !important;
+    box-shadow: var(--btn-shadow) !important;
+}
+.sample-btn-c:hover, .sample-btn-c button:hover { border-left-color: #dc2626 !important; }
+.sample-btn-n:hover, .sample-btn-n button:hover { border-left-color: #059669 !important; }
+.sample-btn-p:hover, .sample-btn-p button:hover { border-left-color: #0284c7 !important; }
+.sample-btn-t:hover, .sample-btn-t button:hover { border-left-color: #d97706 !important; }
+
 /* ── Polished Primary & Secondary Action Buttons ── */
 .primary-run-btn,
 .primary-run-btn button {
@@ -2529,12 +2642,12 @@ button, .gr-button {
         flex-direction: column !important;
         min-height: calc(100vh - 108px) !important;
     }
-    /* Simple mode: upload box + Analyze + Technical Details all fit cleanly above the fold */
+    /* Simple mode: upload box + Sample Tray + Analyze + Technical Details fit cleanly above the fold */
     .left-panel .xray-upload-box {
         flex: 0 0 auto !important;
-        height: 330px !important;
-        min-height: 330px !important;
-        max-height: 330px !important;
+        height: 245px !important;
+        min-height: 245px !important;
+        max-height: 245px !important;
         display: flex !important;
         flex-direction: column !important;
     }
@@ -3514,6 +3627,20 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 height=215,
                 elem_classes=["xray-upload-box"],
             )
+            # Shown only until an X-ray is uploaded — 1-click live model test with real thesis samples
+            with gr.Column(visible=True, elem_classes=["sample-tray"]) as sample_tray:
+                gr.HTML(
+                    '<div class="sample-tray-hdr">'
+                    '<span class="sample-tray-title">⚡ Try Sample X-Ray</span>'
+                    '<span class="sample-tray-sub">1-click live test</span>'
+                    '</div>',
+                    elem_classes=["sample-tray-hdr-host"],
+                )
+                with gr.Row(elem_classes=["sample-btn-grid"]):
+                    sample_covid_btn  = gr.Button("COVID-19",     size="sm", elem_classes=["sample-btn", "sample-btn-c"])
+                    sample_normal_btn = gr.Button("Normal",       size="sm", elem_classes=["sample-btn", "sample-btn-n"])
+                    sample_pneu_btn   = gr.Button("Pneumonia",    size="sm", elem_classes=["sample-btn", "sample-btn-p"])
+                    sample_tb_btn     = gr.Button("Tuberculosis", size="sm", elem_classes=["sample-btn", "sample-btn-t"])
             run_btn = gr.Button(
                 "🔍  Analyze X-Ray",
                 variant="primary",
@@ -3637,11 +3764,25 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 """)
 
     # ── EVENT WIRING ────────────────────────────────────────────
-    # Auto-predict on image upload/change for seamless normal-user flow (instant: zero Matplotlib!)
+    # 1-click real thesis sample loaders (setting image_input automatically triggers image_input.change)
+    for _sbtn, _skey in (
+        (sample_covid_btn,  "COVID-19"),
+        (sample_normal_btn, "NORMAL"),
+        (sample_pneu_btn,   "PNEUMONIA"),
+        (sample_tb_btn,     "TUBERCULOSIS"),
+    ):
+        _sbtn.click(
+            fn=lambda k=_skey: (_load_sample_xray(k), gr.update(visible=False)),
+            inputs=[],
+            outputs=[image_input, sample_tray],
+            show_progress="hidden",
+        )
+
+    # Auto-predict on image upload/change (also auto-hides Sample Tray when loaded & restores on clear)
     image_input.change(
         fn=run_inference,
         inputs=[image_input, model_select, enable_cam],
-        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out],
+        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out, sample_tray],
         show_progress="minimal",
     )
 
@@ -3649,7 +3790,7 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
     run_btn.click(
         fn=run_inference,
         inputs=[image_input, model_select, enable_cam],
-        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out],
+        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out, sample_tray],
         show_progress="minimal",
     )
 
