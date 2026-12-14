@@ -213,6 +213,11 @@ _install_psp_cache()
 import numpy as np
 import torch
 import gradio as gr
+if hasattr(gr, "set_static_paths"):
+    try:
+        gr.set_static_paths(paths=[os.path.join(_BASE, "assets"), "assets"])
+    except Exception as _se:
+        print(f"  static paths note: {_se}", flush=True)
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -538,16 +543,10 @@ _CLASS_SUMMARY = {
 }
 
 
-def run_inference(image, model_choice, enable_cam=False):
+def run_inference(image, model_choice, enable_cam=False, tech_open=False):
+    plt.close("all")
     if image is None:
-        return (
-            _blank_fig("Grad-CAM++ heatmap will appear here"),
-            _blank_fig("Class probability chart will appear here"),
-            _WELCOME_REPORT_HTML,
-            _blank_fig("Model breakdown will appear here"),
-            _blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"),
-            _blank_fig(_SEG_PLACEHOLDER),
-        )
+        return (None, None, _WELCOME_REPORT_HTML, None, None, None, None)
 
     img_rgb = image.convert("RGB")
     raw_np  = np.array(img_rgb.resize((224,224))) / 255.0
@@ -558,11 +557,7 @@ def run_inference(image, model_choice, enable_cam=False):
 
     if model_choice == "no-model":
         msg = "No model is available yet. Train or restore the checkpoint files to enable inference."
-        return (
-            _blank_fig(msg), None, f'<div class="report-card">{msg}</div>', None,
-            _blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"),
-            _blank_fig(_SEG_PLACEHOLDER),
-        )
+        return (None, None, f'<div class="report-card">{msg}</div>', None, None, None, None)
 
     if use_ens:
         all_w, per = [], {}
@@ -577,23 +572,27 @@ def run_inference(image, model_choice, enable_cam=False):
         mdl = LOADED_MODELS.get(model_choice)
         if mdl is None:
             return (
-                _blank_fig(f"{model_choice} not loaded."), None,
-                f'<div class="report-card">{model_choice} not loaded.</div>', None,
-                _blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"),
-                _blank_fig(_SEG_PLACEHOLDER),
+                None, None, f'<div class="report-card">{model_choice} not loaded.</div>',
+                None, None, None, None,
             )
         pred_c, avg = predict_single(mdl, inp)
         conf = float(avg[pred_c])
         per  = {model_choice: avg}
         used = model_choice
-        # Grad-CAM++ only computed for a single model, and only when toggled on
-        if enable_cam:
+        # Grad-CAM++ only computed when toggled on AND Technical Details is open
+        if enable_cam and tech_open:
             cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
 
     pred = CLASS_NAMES[pred_c]
+    md = _build_md(pred, conf, avg, used, activation, per if use_ens else None)
+
+    # Fast path for normal users: skip heavy Matplotlib rendering while Technical Details is closed
+    if not tech_open:
+        cached = {"avg": avg, "per": per, "used": used, "use_ens": use_ens, "charts_built": False}
+        return (None, None, md, None, None, None, cached)
 
     if not enable_cam:
-        gf = _blank_fig("Grad-CAM++ is OFF\nEnable 'Show Grad-CAM++ heatmap (XAI)' to view the overlay.")
+        gf = None
     elif use_ens:
         gf = _blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap.")
     else:
@@ -601,12 +600,8 @@ def run_inference(image, model_choice, enable_cam=False):
 
     pf = _fig_prob(avg, used)
     bf = _fig_breakdown(per, single=(not use_ens))
-    md = _build_md(pred, conf, avg, used, activation, per if use_ens else None)
-    return (
-        gf, pf, md, bf,
-        _blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"),
-        _blank_fig(_SEG_PLACEHOLDER),
-    )
+    cached = {"avg": avg, "per": per, "used": used, "use_ens": use_ens, "charts_built": True}
+    return (gf, pf, md, bf, None, None, cached)
 
 # ── FIGURE HELPERS (White + Medical Green Clinical Palette) ──
 BG   = "#ffffff"; CARD = "#f4faf7"; PANEL = "#d6eae1"
@@ -938,9 +933,8 @@ def _build_md(pred, conf, probs, model_name, activation=None, per_model=None):
     '''
 
 
-# ── EMBEDDED ANTHROPIC WEB FONTS (@font-face via inline WOFF2) ──
+# ── ANTHROPIC WEB FONTS (@font-face via cached static URLs — zero CSS bloat) ──
 def _build_font_face_css():
-    import base64
     fonts_dir = os.path.join(_BASE, "assets", "fonts")
     if not os.path.isdir(fonts_dir):
         return ""
@@ -956,20 +950,17 @@ def _build_font_face_css():
         fpath = os.path.join(fonts_dir, fname)
         if not os.path.exists(fpath):
             continue
-        try:
-            with open(fpath, "rb") as fh:
-                b64 = base64.b64encode(fh.read()).decode("ascii")
-            blocks.append(
-                f"@font-face {{\n"
-                f"    font-family: '{family}';\n"
-                f"    src: url('data:font/woff2;base64,{b64}') format('woff2');\n"
-                f"    font-weight: {weight};\n"
-                f"    font-style: {style};\n"
-                f"    font-display: swap;\n"
-                f"}}"
-            )
-        except Exception as e:
-            print(f"  web font load skipped ({fname}): {e}", flush=True)
+        rel = f"assets/fonts/{fname}"
+        blocks.append(
+            f"@font-face {{\n"
+            f"    font-family: '{family}';\n"
+            f"    src: url('gradio_api/file={rel}') format('woff2'),\n"
+            f"         url('file={rel}') format('woff2');\n"
+            f"    font-weight: {weight};\n"
+            f"    font-style: {style};\n"
+            f"    font-display: swap;\n"
+            f"}}"
+        )
     return "\n".join(blocks) + ("\n" if blocks else "")
 
 
@@ -983,7 +974,11 @@ CSS = _FONT_FACE_CSS + """
 /* ══════════════════════════════════════════════
    WHITE + MEDICAL GREEN (DEFAULT CLINICAL THEME)
    ══════════════════════════════════════════════ */
-:root {
+:root,
+html:not(.theme-dark),
+body:not(.theme-dark),
+body.dark:not(.theme-dark),
+gradio-app:not(.theme-dark) {
     --bg:             #f2f9f6;
     --card:           #ffffff;
     --panel:          #e6f4ee;
@@ -1323,16 +1318,19 @@ gradio-app.theme-dark .app-header {
     flex-shrink: 0;
     filter: drop-shadow(0 2px 6px rgba(5, 150, 105, 0.18));
 }
+.app-header .app-title,
 .app-title {
     grid-area: title;
     font-family: 'AnthropicSerif', Georgia, serif !important;
     font-size: 1.42rem;
     font-weight: 700;
-    color: var(--wht);
+    color: var(--wht) !important;
     letter-spacing: -0.015em;
     line-height: 1.15;
     text-align: left;
 }
+.app-header .app-sub,
+.app-header .app-sub span,
 .app-sub {
     grid-area: sub;
     display: inline-flex;
@@ -1340,7 +1338,8 @@ gradio-app.theme-dark .app-header {
     gap: 0.45rem;
     font-family: 'AnthropicMono', monospace !important;
     font-size: 0.66rem;
-    color: var(--acc-dark);
+    color: var(--acc-dark) !important;
+    opacity: 1 !important;
     letter-spacing: 1.8px;
     text-transform: uppercase;
     font-weight: 700;
@@ -1491,7 +1490,7 @@ button.details-toggle-btn:hover {
 .active-model-name {
     font-weight: 700;
     font-size: 0.9rem;
-    color: var(--wht);
+    color: var(--wht) !important;
 }
 .model-score-pill {
     font-family: 'AnthropicMono', monospace !important;
@@ -1604,10 +1603,10 @@ html.theme-dark .prob-row.best, gradio-app.theme-dark .prob-row.best { backgroun
     margin-top:1.1rem; padding:0.75rem 0.9rem;
     border-top:none; border-left:3px solid var(--acc);
     background:var(--bg); border-radius:0 10px 10px 0;
-    color:var(--mut); font-style:italic; font-size:0.82rem; line-height:1.5;
+    color:var(--mut) !important; font-style:italic; font-size:0.82rem; line-height:1.5;
 }
 .report-summary {
-    color: var(--wht); font-size: 0.9rem; line-height: 1.5;
+    color: var(--wht) !important; font-size: 0.9rem; line-height: 1.5;
     margin: -0.2rem 0 0.95rem; padding: 0.65rem 0.85rem;
     background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px;
 }
@@ -1637,17 +1636,32 @@ html.theme-dark .empty-badge, gradio-app.theme-dark .empty-badge {
 }
 .empty-title {
     font-family: 'AnthropicSerif', Georgia, serif !important;
-    font-size: 1.2rem;
+    font-size: 1.28rem;
     font-weight: 700;
-    color: var(--wht);
-    margin-bottom: 0.28rem;
+    color: var(--wht) !important;
+    margin-bottom: 0.3rem;
 }
 .empty-sub {
-    color: var(--mut);
-    font-size: 0.84rem;
-    max-width: 520px;
-    margin: 0 auto 0.72rem;
-    line-height: 1.45;
+    color: var(--mut) !important;
+    font-size: 0.86rem;
+    max-width: 560px;
+    margin: 0 auto 0.75rem;
+    line-height: 1.5;
+}
+.report-card b,
+.report-card strong,
+.empty-sub b,
+.empty-sub strong,
+.empty-hint b,
+.empty-hint strong,
+.prose .report-card b,
+.prose .report-card strong {
+    color: var(--wht) !important;
+    font-weight: 700 !important;
+}
+.empty-hint b,
+.empty-hint strong {
+    color: var(--acc-dark) !important;
 }
 
 .thesis-gallery {
@@ -1702,13 +1716,13 @@ html.theme-dark .empty-badge, gradio-app.theme-dark .empty-badge {
 .thesis-card-title {
     font-size: 0.8rem;
     font-weight: 700;
-    color: var(--wht);
+    color: var(--wht) !important;
     margin-bottom: 0.12rem;
     line-height: 1.25;
 }
 .thesis-card-desc {
     font-size: 0.71rem;
-    color: var(--mut);
+    color: var(--mut) !important;
     line-height: 1.32;
 }
 
@@ -1875,6 +1889,85 @@ button, .gr-button {
 [role="tab"],
 .tab-nav button {
     flex: 0 0 auto !important;
+}
+
+/* ── Desktop Full-Screen Balanced Fit (≥961px) ── */
+@media (min-width: 961px) {
+    .gradio-container {
+        max-width: 100% !important;
+        width: 100% !important;
+        padding: 0.65rem 1.05rem 0.75rem !important;
+    }
+    .main-layout-row {
+        display: grid !important;
+        grid-template-columns: minmax(330px, 35%) minmax(0, 1fr) !important;
+        align-items: stretch !important;
+        gap: 0.85rem !important;
+    }
+    .main-layout-row > .left-panel,
+    .main-layout-row > .results-column {
+        min-height: calc(100vh - 108px) !important;
+        display: flex !important;
+        flex-direction: column !important;
+    }
+    .left-panel .xray-upload-box {
+        flex: 1 1 auto !important;
+        min-height: 270px !important;
+        display: flex !important;
+        flex-direction: column !important;
+    }
+    .left-panel .xray-upload-box [data-testid="image"],
+    .left-panel .xray-upload-box .image-container {
+        flex: 1 1 auto !important;
+        height: 100% !important;
+    }
+    .results-column > .result-section:first-child {
+        flex: 1 1 auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+        margin-bottom: 0 !important;
+    }
+    .empty-report {
+        padding: 1.05rem 1.15rem 1rem !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        min-height: calc(100vh - 185px) !important;
+    }
+    .empty-title {
+        font-size: 1.38rem !important;
+        margin-bottom: 0.35rem !important;
+    }
+    .empty-sub {
+        font-size: 0.89rem !important;
+        max-width: 600px !important;
+        margin-bottom: 1rem !important;
+    }
+    .thesis-gallery {
+        max-width: 100% !important;
+        width: 100% !important;
+        gap: 0.9rem !important;
+        margin: 0 auto 1rem !important;
+    }
+    .thesis-card {
+        padding: 0.6rem !important;
+        border-radius: 12px !important;
+    }
+    .thesis-media {
+        max-height: 235px !important;
+        margin-bottom: 0.5rem !important;
+    }
+    .thesis-card-title {
+        font-size: 0.88rem !important;
+    }
+    .thesis-card-desc {
+        font-size: 0.76rem !important;
+    }
+    .empty-hint {
+        font-size: 0.82rem !important;
+        padding: 0.5rem 1rem !important;
+        align-self: center !important;
+    }
 }
 
 /* ── Tablet & Narrow Desktop (≤960px) ── */
@@ -2355,12 +2448,17 @@ INIT_JS = """
     fixViewport();
     setTimeout(fixViewport, 500);
 
-    /* ── Theme toggle (defaults to White + Medical Green Light Mode) ── */
+    /* ── Theme toggle (defaults to White + Medical Green Light Mode; strips Gradio .dark in Light Mode) ── */
     const applyTheme = (isDark) => {
         document.documentElement.classList.toggle('theme-dark', isDark);
         document.body.classList.toggle('theme-dark', isDark);
+        document.documentElement.classList.toggle('dark', isDark);
+        document.body.classList.toggle('dark', isDark);
         const app = document.querySelector('gradio-app');
-        if (app) app.classList.toggle('theme-dark', isDark);
+        if (app) {
+            app.classList.toggle('theme-dark', isDark);
+            app.classList.toggle('dark', isDark);
+        }
         const btn = document.getElementById('theme-toggle');
         if (btn) btn.textContent = isDark ? '☀️ Light' : '🌙 Dark';
         localStorage.setItem('cxr-theme-medical', isDark ? 'dark' : 'light');
@@ -2412,61 +2510,35 @@ INIT_JS = """
         });
     };
 
-    /* ── Stack ONLY the main two-column layout row on tablet/mobile ── */
-    const stackColumns = () => {
-        const rows = document.querySelectorAll('.main-layout-row');
-        if (window.innerWidth > 960) {
-            rows.forEach(row => {
-                row.style.removeProperty('flex-direction');
-                row.style.removeProperty('flex-wrap');
-                row.querySelectorAll(':scope > div').forEach(col => {
-                    col.style.removeProperty('width');
-                    col.style.removeProperty('max-width');
-                    col.style.removeProperty('flex');
-                    col.style.removeProperty('min-width');
-                });
-            });
-            return;
+    /* ── Lightweight responsive sync (CSS handles desktop Grid & mobile Flex; zero thrashing) ── */
+    let _rafPending = false;
+    const syncUi = () => {
+        _rafPending = false;
+        bindToggle();
+        /* Keep Gradio's auto .dark class in sync with our explicit theme choice */
+        const isDark = localStorage.getItem('cxr-theme-medical') === 'dark';
+        if (document.body.classList.contains('dark') !== isDark) {
+            applyTheme(isDark);
         }
-        rows.forEach(row => {
-            row.style.flexDirection = 'column';
-            row.style.flexWrap = 'nowrap';
-            row.querySelectorAll(':scope > div').forEach(col => {
-                col.style.width    = '100%';
-                col.style.maxWidth = '100%';
-                col.style.flex     = '0 0 auto';
-                col.style.minWidth = '0';
-            });
-        });
-        document.querySelectorAll('.gradio-container .app, .gradio-container > .main > .wrap').forEach(el => {
-            el.style.padding = '0';
-            el.style.maxWidth = '100%';
-        });
+        lockDropdownTyping();
+    };
+    const scheduleSync = () => {
+        if (_rafPending) return;
+        _rafPending = true;
+        requestAnimationFrame(syncUi);
     };
 
-    /* ── Observer to reapply on DOM changes ── */
     const startObserver = () => {
         if (window.__cxrObserverStarted) return;
         window.__cxrObserverStarted = true;
-        const obs = new MutationObserver(() => {
-            bindToggle();
-            lockDropdownTyping();
-            stackColumns();
-        });
+        const obs = new MutationObserver(scheduleSync);
         obs.observe(document.body, { childList: true, subtree: true });
     };
 
-    const runAll = () => {
-        bindToggle();
-        lockDropdownTyping();
-        stackColumns();
-        startObserver();
-    };
-
-    runAll();
-    [300, 800, 1500, 3000].forEach(t => setTimeout(runAll, t));
-
-    window.addEventListener('resize', () => { stackColumns(); }, { passive: true });
+    syncUi();
+    startObserver();
+    setTimeout(syncUi, 250);
+    setTimeout(syncUi, 900);
 }
 """
 
@@ -2600,6 +2672,7 @@ def _fig_cam_compare(raw_np, cmp_dict, act_pp, act_plain,
 
 
 def run_cam_compare(image, model_choice):
+    plt.close("all")
     """`camcompare <path>` equivalent: plain Grad-CAM next to Grad-CAM++ for
     the same image and model, with each method's activation extent."""
     if image is None:
@@ -2671,6 +2744,7 @@ def _fig_seg(raw_np, seg):
 
 
 def run_seg_panel(image):
+    plt.close("all")
     """`seg <path>` equivalent: original -> mask -> ROI, nothing else."""
     if image is None:
         return _blank_fig("Upload a chest X-ray image first.")
@@ -2694,19 +2768,31 @@ def run_seg_panel(image):
     return _fig_seg(raw_np, seg)
 
 
-def _toggle_details(is_open):
+def _toggle_details(is_open, last_res):
     new_state = not is_open
     label = "✕  Hide Technical Details" if new_state else "🔬  Technical Details (How It Works)"
+    pf_out = gr.update()
+    bf_out = gr.update()
+    updated_res = last_res
+    if new_state and isinstance(last_res, dict) and not last_res.get("charts_built"):
+        plt.close("all")
+        pf_out = _fig_prob(last_res["avg"], last_res["used"])
+        bf_out = _fig_breakdown(last_res["per"], single=(not last_res["use_ens"]))
+        updated_res = dict(last_res, charts_built=True)
     return (
         new_state,
         gr.update(value=label),
         gr.update(visible=new_state),
         gr.update(visible=new_state),
         gr.update(visible=new_state),
+        pf_out,
+        bf_out,
+        updated_res,
     )
 
 
 def _toggle_gradcam(on, image, model_choice):
+    plt.close("all")
     if not on:
         return gr.update(visible=False), gr.update(), gr.update()
     if image is None:
@@ -2748,6 +2834,7 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
     demo.load(fn=None, inputs=None, outputs=None, js=INIT_JS)
 
     tech_open = gr.State(False)
+    last_result = gr.State(None)
 
     with gr.Row(equal_height=False, elem_classes=["main-layout-row"]):
 
@@ -2842,13 +2929,13 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 gr.HTML('<div class="tech-banner">🔬 Technical Analysis &amp; Explainability (XAI)</div>')
 
                 with gr.Accordion("🔥 Grad-CAM++ XAI", open=True, visible=False, elem_classes=["result-section"]) as gradcam_section:
-                    gradcam_out = gr.Plot(value=_blank_fig("Grad-CAM++ heatmap will appear here"), show_label=False)
+                    gradcam_out = gr.Plot(value=None, show_label=False)
 
                 with gr.Accordion("🔬 Grad-CAM vs Grad-CAM++", open=False, elem_classes=["result-section"]) as cmp_section:
-                    cmp_out = gr.Plot(value=_blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"), show_label=False)
+                    cmp_out = gr.Plot(value=None, show_label=False)
 
                 with gr.Accordion("🫁 Lung Segmentation  (original → mask → ROI)", open=False, elem_classes=["result-section"]) as seg_section:
-                    seg_out = gr.Plot(value=_blank_fig(_SEG_PLACEHOLDER), show_label=False)
+                    seg_out = gr.Plot(value=None, show_label=False)
                     if _SEG_LINK_HTML:
                         gr.HTML(_SEG_LINK_HTML)
                     gr.Markdown(_SEG_DISCLAIMER_MD)
@@ -2856,10 +2943,10 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                         gr.HTML(_MAIN_LINK_HTML)
 
                 with gr.Accordion("📊 Probabilities", open=True, elem_classes=["result-section"]):
-                    prob_out = gr.Plot(value=_blank_fig("Class probability chart will appear here"), show_label=False)
+                    prob_out = gr.Plot(value=None, show_label=False)
 
                 with gr.Accordion("🤝 Model Breakdown", open=True, elem_classes=["result-section"]):
-                    breakdown_out = gr.Plot(value=_blank_fig("Model breakdown will appear here"), show_label=False)
+                    breakdown_out = gr.Plot(value=None, show_label=False)
 
     with gr.Column(visible=False) as tech_metrics:
         with gr.Accordion("📈 Model Performance Metrics", open=False, elem_classes=["result-section"]):
@@ -2886,25 +2973,29 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 """)
 
     # ── EVENT WIRING ────────────────────────────────────────────
-    # Toggle Technical Details on/off
+    # Instant toggle for Technical Details (bypasses queue; lazy-builds charts only if needed)
     details_btn.click(
         fn=_toggle_details,
-        inputs=[tech_open],
-        outputs=[tech_open, details_btn, tech_controls, tech_results, tech_metrics],
+        inputs=[tech_open, last_result],
+        outputs=[tech_open, details_btn, tech_controls, tech_results, tech_metrics, prob_out, breakdown_out, last_result],
+        queue=False,
+        show_progress="hidden",
     )
 
     # Auto-predict on image upload/change for seamless normal-user flow
     image_input.change(
         fn=run_inference,
-        inputs=[image_input, model_select, enable_cam],
-        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out],
+        inputs=[image_input, model_select, enable_cam, tech_open],
+        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out, last_result],
+        show_progress="minimal",
     )
 
     # Also support explicit Analyze X-Ray click
     run_btn.click(
         fn=run_inference,
-        inputs=[image_input, model_select, enable_cam],
-        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out],
+        inputs=[image_input, model_select, enable_cam, tech_open],
+        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out, last_result],
+        show_progress="minimal",
     )
 
     # Grad-CAM++ toggle: immediately show & compute if an image is already loaded
@@ -2912,12 +3003,14 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
         fn=_toggle_gradcam,
         inputs=[enable_cam, image_input, model_select],
         outputs=[gradcam_section, gradcam_out, result_out],
+        show_progress="minimal",
     )
 
     cmp_btn.click(
         fn=_run_cam_compare_and_open,
         inputs=[image_input, model_select],
         outputs=[cmp_out, cmp_section],
+        show_progress="minimal",
     )
 
     if not _SEG_LINK_ON:   # on the main server the button is a plain link
@@ -2925,6 +3018,7 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
             fn=_run_seg_and_open,
             inputs=[image_input],
             outputs=[seg_out, seg_section],
+            show_progress="minimal",
         )
 
 if __name__ == "__main__":
@@ -2933,5 +3027,6 @@ if __name__ == "__main__":
         server_port=int(os.environ.get("PORT") or os.environ.get("SERVER_PORT") or 32998),
         theme=medical_theme,
         css=CSS,
+        allowed_paths=[os.path.join(_BASE, "assets")],
         show_error=True,
     )
