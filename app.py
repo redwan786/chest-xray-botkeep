@@ -1058,7 +1058,7 @@ gradio-app.theme-dark {
     --bg:             #071411;
     --card:           #0d1f1b;
     --panel:          #142e27;
-    --panel-soft:     #0a1a16;
+    --panel-soft:     #122923;
     --wht:            #e6f4ef;
     --mut:            #8ab0a4;
     --acc:            #10b981;
@@ -1117,10 +1117,8 @@ html.theme-dark,
 html.theme-dark body,
 html.theme-dark gradio-app,
 html.theme-dark .gradio-container,
-html.theme-dark .main,
-html.theme-dark .contain,
-html.theme-dark .wrap,
-html.theme-dark .gradio-container > div {
+html.theme-dark .gradio-container > .main,
+html.theme-dark .gradio-container > .app {
     background: #071411 !important;
     color: #e6f4ef !important;
 }
@@ -1142,7 +1140,31 @@ body, gradio-app, .gradio-container, .main {
 }
 
 .gradio-container {
-    padding: 0.6rem 0.9rem !important;
+    padding: 0.65rem 0.95rem !important;
+    max-width: 1440px !important;
+    margin: 0 auto !important;
+}
+.gradio-container > .main > .wrap,
+.gradio-container > .app,
+.gradio-container .app {
+    padding: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+}
+
+/* Strip Gradio wrapper padding/border around HEADER_HTML so Header matches card width 1:1 */
+.header-host,
+.header-host.block,
+.header-host > div,
+.header-host .html-container,
+.header-host .prose {
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
 }
 
 /* ── Left Panel Enclosing Card (matches right Diagnostic Report card) ── */
@@ -1155,7 +1177,7 @@ body, gradio-app, .gradio-container, .main {
     gap: 0.6rem !important;
 }
 
-/* ── Upload Area: Clean Complete 4-Sided Border (no clipped top border) ── */
+/* ── Upload Area: Uniform Clean Surface (Light & Dark) with Complete 4-Sided Border ── */
 .xray-upload-box {
     background: var(--panel-soft) !important;
     border: 1.5px dashed var(--bdr-strong) !important;
@@ -1170,10 +1192,46 @@ body, gradio-app, .gradio-container, .main {
 }
 .xray-upload-box [data-testid="image"],
 .xray-upload-box .upload-container,
-.xray-upload-box .image-container {
+.xray-upload-box .image-container,
+.xray-upload-box .image-frame,
+.xray-upload-box .wrap,
+.xray-upload-box .center,
+.xray-upload-box .upload-button,
+.xray-upload-box button.upload-button,
+.xray-upload-box .source-selection,
+.xray-upload-box .source-selection button {
     border: none !important;
     background: transparent !important;
+    background-color: transparent !important;
     box-shadow: none !important;
+}
+.xray-upload-box .source-selection {
+    border-top: 1px solid var(--bdr) !important;
+    padding-top: 0.35rem !important;
+    margin-top: 0.2rem !important;
+}
+.xray-upload-box .upload-button,
+.xray-upload-box .wrap {
+    color: var(--wht) !important;
+}
+html.theme-dark .xray-upload-box,
+gradio-app.theme-dark .xray-upload-box {
+    background: #132a24 !important;
+    border-color: #2f705c !important;
+}
+html.theme-dark .xray-upload-box .wrap,
+html.theme-dark .xray-upload-box .upload-button,
+html.theme-dark .xray-upload-box .image-container,
+html.theme-dark .xray-upload-box .source-selection,
+gradio-app.theme-dark .xray-upload-box .wrap,
+gradio-app.theme-dark .xray-upload-box .upload-button {
+    background: transparent !important;
+    background-color: transparent !important;
+    color: #d7f3e8 !important;
+}
+html.theme-dark .xray-upload-box svg,
+gradio-app.theme-dark .xray-upload-box svg {
+    color: #34d399 !important;
 }
 .xray-upload-box > label,
 .xray-upload-box .label-wrap,
@@ -1230,59 +1288,53 @@ input[role="combobox"] {
     display: none !important;
 }
 
-/* ── Compact Single-Row Medical Hero Header ── */
+/* ── Compact Responsive Grid Medical Hero Header ── */
 .app-header {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto;
+    grid-template-areas:
+        "emblem title tags toggle"
+        "emblem sub   tags toggle";
     align-items: center;
-    justify-content: space-between;
-    gap: 0.9rem;
-    padding: 0.7rem 1.05rem;
+    column-gap: 0.72rem;
+    row-gap: 0.12rem;
+    padding: 0.72rem 1.05rem;
     background: linear-gradient(135deg, #ffffff 0%, #edf9f3 55%, #ffffff 100%);
     border: 1px solid var(--bdr);
     border-left: 4px solid #059669;
     border-radius: 14px;
-    margin-bottom: 0.7rem;
+    margin: 0 0 0.15rem 0;
     position: relative;
     box-shadow: var(--card-shadow);
+    width: 100%;
 }
 html.theme-dark .app-header,
 body.theme-dark .app-header,
 gradio-app.theme-dark .app-header {
-    background: linear-gradient(135deg, #0d1f1b 0%, #102a23 55%, #0d1f1b 100%) !important;
+    background: linear-gradient(135deg, #0d1f1b 0%, #112d25 55%, #0d1f1b 100%) !important;
     border-color: #1f4339 !important;
     border-left-color: #10b981 !important;
 }
-.header-left {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    min-width: 0;
-}
-.header-text {
-    text-align: left;
-    min-width: 0;
-}
-.header-right {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    flex-shrink: 0;
-}
 .med-emblem {
+    grid-area: emblem;
     width: 38px;
     height: 38px;
     flex-shrink: 0;
     filter: drop-shadow(0 2px 6px rgba(5, 150, 105, 0.18));
 }
 .app-title {
+    grid-area: title;
     font-family: 'AnthropicSerif', Georgia, serif !important;
     font-size: 1.42rem;
     font-weight: 700;
     color: var(--wht);
     letter-spacing: -0.015em;
     line-height: 1.15;
+    text-align: left;
 }
 .app-sub {
+    grid-area: sub;
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
@@ -1291,15 +1343,17 @@ gradio-app.theme-dark .app-header {
     color: var(--acc-dark);
     letter-spacing: 1.8px;
     text-transform: uppercase;
-    margin-top: 0.15rem;
     font-weight: 700;
+    text-align: left;
 }
 .ecg-inline {
     width: 36px;
     height: 12px;
     vertical-align: middle;
+    flex-shrink: 0;
 }
 .tag-row {
+    grid-area: tags;
     display: flex;
     align-items: center;
     gap: 0.35rem;
@@ -1311,6 +1365,7 @@ gradio-app.theme-dark .app-header {
     font-family: 'AnthropicMono', monospace !important;
     font-size: 0.64rem;
     font-weight: 700;
+    white-space: nowrap;
 }
 .t-c { background:#fef2f2; color:#b91c1c; border:1px solid #fca5a5; }
 .t-n { background:#ecfdf5; color:#047857; border:1px solid #6ee7b7; }
@@ -1338,19 +1393,22 @@ html.theme-dark .t-a, gradio-app.theme-dark .t-a { background:#0d3326 !important
 }
 
 #theme-toggle {
-    position: static;
-    background: var(--panel);
-    color: var(--wht);
-    border: 1.5px solid var(--bdr-strong);
-    border-radius: 9px;
-    padding: 0.32rem 0.72rem;
-    cursor: pointer;
+    grid-area: toggle;
+    justify-self: end;
+    position: static !important;
+    background: var(--panel) !important;
+    color: var(--acc-dark) !important;
+    border: 1.5px solid var(--bdr-strong) !important;
+    border-radius: 9px !important;
+    padding: 0.3rem 0.7rem !important;
+    cursor: pointer !important;
     font-family: 'AnthropicMono', monospace !important;
-    font-size: 0.72rem;
-    font-weight: 700;
+    font-size: 0.72rem !important;
+    font-weight: 700 !important;
     min-height: 34px !important;
-    transition: border-color 0.2s, color 0.2s, background 0.2s;
-    white-space: nowrap;
+    box-shadow: var(--btn-shadow) !important;
+    transition: border-color 0.2s, color 0.2s, background 0.2s !important;
+    white-space: nowrap !important;
 }
 #theme-toggle:hover {
     border-color: var(--acc);
@@ -1822,15 +1880,30 @@ button, .gr-button {
 /* ── Tablet & Narrow Desktop (≤960px) ── */
 @media (max-width: 960px) {
     .gradio-container {
-        padding: 0.55rem max(0.55rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(0.55rem, env(safe-area-inset-left)) !important;
+        padding: 0.55rem max(0.6rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(0.6rem, env(safe-area-inset-left)) !important;
+        max-width: 100% !important;
+        width: 100% !important;
+    }
+    /* Remove Gradio's default outer mobile gutters so cards fill the screen cleanly */
+    .gradio-container > .main,
+    .gradio-container > .main > .wrap,
+    .gradio-container .app,
+    .gradio-container .contain {
+        padding: 0 !important;
+        margin: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
+        gap: 0.6rem !important;
     }
 
-    /* Stack ONLY the main two-column layout — never inner flex/grid rows */
+    /* Stack ONLY the main two-column layout */
     .main-layout-row {
         flex-direction: column !important;
         flex-wrap: nowrap !important;
         align-items: stretch !important;
-        gap: 0.7rem !important;
+        gap: 0.65rem !important;
+        margin: 0 !important;
+        padding: 0 !important;
     }
     .main-layout-row > .left-panel,
     .main-layout-row > .results-column,
@@ -1841,55 +1914,54 @@ button, .gr-button {
         min-width: 0 !important;
     }
 
-    /* Compact 2-row app header with theme toggle pinned cleanly at top-right */
+    /* Clean 3-row Grid Header: [Emblem | Title | Toggle] -> [Full-width Sub] -> [1-row Tags] */
     .app-header {
-        flex-direction: column !important;
-        align-items: stretch !important;
-        padding: 0.75rem 0.85rem !important;
-        gap: 0.5rem !important;
-        margin-bottom: 0.6rem !important;
+        grid-template-columns: auto minmax(0, 1fr) auto !important;
+        grid-template-rows: auto auto auto !important;
+        grid-template-areas:
+            "emblem title toggle"
+            "sub    sub   sub"
+            "tags   tags  tags" !important;
+        align-items: center !important;
+        column-gap: 0.55rem !important;
+        row-gap: 0.42rem !important;
+        padding: 0.7rem 0.8rem !important;
         border-radius: 12px !important;
+        margin: 0 !important;
     }
-    .header-left {
-        flex-direction: row !important;
-        align-items: center !important;
-        gap: 0.6rem !important;
-        padding-right: 5.4rem !important;
+    .med-emblem { width: 34px !important; height: 34px !important; }
+    .app-title {
+        font-size: clamp(1.06rem, 4.4vw, 1.38rem) !important;
+        line-height: 1.18 !important;
     }
-    .header-text {
-        text-align: left !important;
-    }
-    .header-right {
-        display: flex !important;
-        flex-direction: row !important;
-        align-items: center !important;
-        justify-content: flex-start !important;
+    .app-sub {
+        font-size: 0.62rem !important;
+        letter-spacing: 0.9px !important;
+        line-height: 1.35 !important;
+        padding-top: 0.1rem !important;
+        border-top: 1px solid var(--bdr) !important;
         width: 100% !important;
+        justify-content: space-between !important;
     }
+    .ecg-inline { width: 30px !important; height: 11px !important; }
     #theme-toggle {
-        position: absolute !important;
-        top: 0.65rem !important;
-        right: 0.65rem !important;
-        padding: 0.28rem 0.6rem !important;
+        padding: 0.25rem 0.58rem !important;
         font-size: 0.68rem !important;
         min-height: 32px !important;
     }
-    .med-emblem { width: 34px !important; height: 34px !important; }
-    .app-title { font-size: clamp(1.12rem, 4.4vw, 1.42rem) !important; }
-    .app-sub {
-        font-size: clamp(0.56rem, 2vw, 0.66rem) !important;
-        letter-spacing: 1.1px !important;
-        flex-wrap: wrap !important;
-    }
-    .ecg-inline { width: 28px !important; height: 10px !important; }
     .tag-row {
         display: flex !important;
-        flex-direction: row !important;
-        flex-wrap: wrap !important;
-        justify-content: flex-start !important;
-        gap: 0.32rem !important;
+        flex-wrap: nowrap !important;
+        justify-content: space-between !important;
+        gap: 0.3rem !important;
+        width: 100% !important;
     }
-    .tag { font-size: 0.6rem !important; padding: 0.16rem 0.52rem !important; }
+    .tag {
+        flex: 1 1 auto !important;
+        text-align: center !important;
+        font-size: 0.6rem !important;
+        padding: 0.18rem 0.35rem !important;
+    }
 
     /* Left panel & controls */
     .left-panel {
@@ -1898,7 +1970,8 @@ button, .gr-button {
         border-radius: 12px !important;
     }
     .xray-upload-box {
-        min-height: 175px !important;
+        height: 185px !important;
+        min-height: 185px !important;
     }
     .primary-run-btn, .primary-run-btn button,
     .details-toggle-btn, .details-toggle-btn button,
@@ -1912,8 +1985,8 @@ button, .gr-button {
     }
 
     /* Results & accordions */
-    .results-column { width: 100% !important; gap: 0.65rem !important; }
-    .result-section { width: 100% !important; margin: 0 0 0.55rem !important; border-radius: 12px !important; }
+    .results-column { width: 100% !important; gap: 0.6rem !important; }
+    .result-section { width: 100% !important; margin: 0 0 0.5rem !important; border-radius: 12px !important; }
     .result-section > div:first-child,
     .result-section summary,
     .result-section .label-wrap {
@@ -1938,7 +2011,7 @@ button, .gr-button {
     }
     .prob-name { font-size: 0.76rem !important; }
 
-    /* 2-column metrics table fits natively on mobile — no forced horizontal scroll */
+    /* 2-column metrics table fits natively on mobile */
     .mtable {
         width: 100% !important;
         min-width: 0 !important;
@@ -1958,34 +2031,41 @@ button, .gr-button {
 /* ── Mobile Portrait (≤580px) ── */
 @media (max-width: 580px) {
     .gradio-container {
-        padding: 0.45rem max(0.45rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(0.45rem, env(safe-area-inset-left)) !important;
+        padding: 0.45rem max(0.5rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left)) !important;
     }
 
-    /* Ultra-clean compact header */
+    /* Edge-to-edge sleek mobile header */
     .app-header {
-        padding: 0.65rem 0.7rem !important;
-        gap: 0.42rem !important;
-    }
-    .header-left {
-        gap: 0.5rem !important;
-        padding-right: 4.9rem !important;
+        padding: 0.62rem 0.7rem !important;
+        column-gap: 0.48rem !important;
+        row-gap: 0.36rem !important;
     }
     .med-emblem { width: 30px !important; height: 30px !important; }
-    .app-title { font-size: clamp(1rem, 4.7vw, 1.24rem) !important; line-height: 1.18 !important; }
-    .app-sub { font-size: 0.56rem !important; letter-spacing: 0.8px !important; }
-    .ecg-inline { display: none !important; }
+    .app-title { font-size: clamp(0.98rem, 4.3vw, 1.18rem) !important; }
+    .app-sub {
+        font-size: 0.56rem !important;
+        letter-spacing: 0.65px !important;
+        padding-top: 0.25rem !important;
+    }
+    .ecg-inline { width: 24px !important; height: 9px !important; }
     #theme-toggle {
-        top: 0.55rem !important;
-        right: 0.55rem !important;
-        padding: 0.24rem 0.5rem !important;
+        padding: 0.22rem 0.5rem !important;
         font-size: 0.64rem !important;
         min-height: 30px !important;
     }
-    .tag { font-size: 0.56rem !important; padding: 0.14rem 0.46rem !important; }
+    .tag-row { gap: 0.24rem !important; }
+    .tag {
+        font-size: 0.53rem !important;
+        padding: 0.16rem 0.22rem !important;
+        letter-spacing: 0 !important;
+    }
 
-    /* Compact upload area so Upload + Analyze + Details stay above the fold */
-    .left-panel { padding: 0.6rem !important; gap: 0.5rem !important; }
-    .xray-upload-box { min-height: 165px !important; }
+    /* Compact upload area so Header + Upload + Analyze + Details + Report peek fit cleanly */
+    .left-panel { padding: 0.6rem !important; gap: 0.48rem !important; }
+    .xray-upload-box {
+        height: 172px !important;
+        min-height: 172px !important;
+    }
     .primary-run-btn, .primary-run-btn button { font-size: 0.9rem !important; }
     .details-toggle-btn, .details-toggle-btn button { font-size: 0.8rem !important; }
     .tool-btn, .tool-btn button {
@@ -1995,11 +2075,11 @@ button, .gr-button {
     }
     .xai-toggle-box label { font-size: 0.79rem !important; }
 
-    /* Swipeable horizontal snap carousel for 3 thesis preview cards (no tall vertical stack) */
-    .empty-report { padding: 0.5rem 0.2rem 0.45rem !important; }
-    .empty-badge { font-size: 0.62rem !important; padding: 0.18rem 0.62rem !important; }
-    .empty-title { font-size: 1.08rem !important; }
-    .empty-sub { font-size: 0.79rem !important; margin-bottom: 0.6rem !important; }
+    /* Swipeable horizontal snap carousel for 3 thesis preview cards */
+    .empty-report { padding: 0.45rem 0.15rem 0.4rem !important; }
+    .empty-badge { font-size: 0.62rem !important; padding: 0.18rem 0.6rem !important; }
+    .empty-title { font-size: 1.06rem !important; }
+    .empty-sub { font-size: 0.78rem !important; margin-bottom: 0.55rem !important; }
     .thesis-gallery {
         display: flex !important;
         flex-direction: row !important;
@@ -2009,37 +2089,37 @@ button, .gr-button {
         -webkit-overflow-scrolling: touch !important;
         gap: 0.55rem !important;
         padding: 0.1rem 0.1rem 0.4rem !important;
-        margin: 0 0 0.6rem !important;
+        margin: 0 0 0.55rem !important;
         max-width: 100% !important;
         scrollbar-width: thin !important;
     }
     .thesis-card {
-        flex: 0 0 64% !important;
-        min-width: 155px !important;
-        max-width: 210px !important;
+        flex: 0 0 62% !important;
+        min-width: 150px !important;
+        max-width: 205px !important;
         scroll-snap-align: start !important;
-        padding: 0.45rem !important;
+        padding: 0.42rem !important;
     }
     .thesis-media {
-        max-height: 145px !important;
-        margin-bottom: 0.35rem !important;
+        max-height: 140px !important;
+        margin-bottom: 0.32rem !important;
     }
     .thesis-card-title { font-size: 0.78rem !important; }
-    .thesis-card-desc { font-size: 0.69rem !important; }
+    .thesis-card-desc { font-size: 0.68rem !important; }
     .empty-hint {
         display: block !important;
         font-size: 0.73rem !important;
-        padding: 0.45rem 0.65rem !important;
+        padding: 0.42rem 0.6rem !important;
     }
 
-    /* Native-app style 2-line probability rows: Name (left) + % (right) over full-width bar */
+    /* Native-app style 2-line probability rows */
     .prob-row {
         grid-template-columns: 1fr auto !important;
         grid-template-areas:
             "name val"
             "bar  bar" !important;
-        gap: 0.32rem 0.5rem !important;
-        padding: 0.55rem 0.68rem !important;
+        gap: 0.3rem 0.5rem !important;
+        padding: 0.52rem 0.65rem !important;
     }
     .prob-name  { grid-area: name !important; font-size: 0.76rem !important; }
     .prob-value { grid-area: val !important; text-align: right !important; font-size: 0.84rem !important; }
@@ -2058,20 +2138,12 @@ button, .gr-button {
     .best-note { font-size: 0.62rem !important; }
 }
 
-/* ── Ultra-Small Phones (≤360px) ── */
-@media (max-width: 360px) {
-    .tool-btn-row {
-        grid-template-columns: 1fr !important;
-    }
-    .metric-grid {
-        grid-template-columns: 1fr !important;
-    }
-    .header-left {
-        padding-right: 4.4rem !important;
-    }
-    .app-title {
-        font-size: 0.96rem !important;
-    }
+/* ── Ultra-Small Phones (≤350px) ── */
+@media (max-width: 350px) {
+    .tool-btn-row { grid-template-columns: 1fr !important; }
+    .metric-grid  { grid-template-columns: 1fr !important; }
+    .tag-row      { flex-wrap: wrap !important; }
+    .app-title    { font-size: 0.92rem !important; }
 }
 
 footer { display: none !important; }
@@ -2087,36 +2159,30 @@ _ENSEMBLE_CSV_NAME = "Weighted Average Ensemble"  # row name chest_xray_detectio
 
 HEADER_HTML = """
 <div class="app-header">
-    <div class="header-left">
-        <svg class="med-emblem" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <rect x="2" y="2" width="60" height="60" rx="16" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="2"/>
-            <path d="M32 14v18" stroke="#047857" stroke-width="3" stroke-linecap="round"/>
-            <path d="M32 23c-3 0-6 2-8 5-5 7-7 16-6 21 0.5 2.5 2.5 3.5 5 3 4-0.8 7-3.5 7-7.5V28"
-                  fill="#10b981" fill-opacity="0.22" stroke="#047857" stroke-width="2.5" stroke-linejoin="round"/>
-            <path d="M32 23c3 0 6 2 8 5 5 7 7 16 6 21-0.5 2.5-2.5 3.5-5 3-4-0.8-7-3.5-7-7.5V28"
-                  fill="#10b981" fill-opacity="0.22" stroke="#047857" stroke-width="2.5" stroke-linejoin="round"/>
-            <circle cx="49" cy="15" r="8" fill="#059669"/>
-            <path d="M49 11.5v7M45.5 15h7" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+    <svg class="med-emblem" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="2"/>
+        <path d="M32 14v18" stroke="#047857" stroke-width="3" stroke-linecap="round"/>
+        <path d="M32 23c-3 0-6 2-8 5-5 7-7 16-6 21 0.5 2.5 2.5 3.5 5 3 4-0.8 7-3.5 7-7.5V28"
+              fill="#10b981" fill-opacity="0.22" stroke="#047857" stroke-width="2.5" stroke-linejoin="round"/>
+        <path d="M32 23c3 0 6 2 8 5 5 7 7 16 6 21-0.5 2.5-2.5 3.5-5 3-4-0.8-7-3.5-7-7.5V28"
+              fill="#10b981" fill-opacity="0.22" stroke="#047857" stroke-width="2.5" stroke-linejoin="round"/>
+        <circle cx="49" cy="15" r="8" fill="#059669"/>
+        <path d="M49 11.5v7M45.5 15h7" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>
+    <div class="app-title">Chest X-Ray Disease Detection</div>
+    <div class="app-sub">
+        <span>AI-Assisted Clinical Screening &middot; Deep Learning</span>
+        <svg class="ecg-inline" viewBox="0 0 42 14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M1 7 H11 L15 2 L20 12 L25 4 L29 7 H41" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <div class="header-text">
-            <div class="app-title">Chest X-Ray Disease Detection</div>
-            <div class="app-sub">
-                AI-Assisted Clinical Screening &middot; Deep Learning
-                <svg class="ecg-inline" viewBox="0 0 42 14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                    <path d="M1 7 H11 L15 2 L20 12 L25 4 L29 7 H41" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-            </div>
-        </div>
     </div>
-    <div class="header-right">
-        <div class="tag-row">
-            <span class="tag t-c">COVID-19</span>
-            <span class="tag t-n">NORMAL</span>
-            <span class="tag t-p">PNEUMONIA</span>
-            <span class="tag t-t">TUBERCULOSIS</span>
-        </div>
-        <button id="theme-toggle">🌙 Dark</button>
+    <div class="tag-row">
+        <span class="tag t-c">COVID-19</span>
+        <span class="tag t-n">NORMAL</span>
+        <span class="tag t-p">PNEUMONIA</span>
+        <span class="tag t-t">TUBERCULOSIS</span>
     </div>
+    <button id="theme-toggle">🌙 Dark</button>
 </div>
 """
 
@@ -2371,6 +2437,10 @@ INIT_JS = """
                 col.style.flex     = '0 0 auto';
                 col.style.minWidth = '0';
             });
+        });
+        document.querySelectorAll('.gradio-container .app, .gradio-container > .main > .wrap').forEach(el => {
+            el.style.padding = '0';
+            el.style.maxWidth = '100%';
         });
     };
 
@@ -2671,9 +2741,9 @@ def _run_seg_and_open(image):
     return run_seg_panel(image), gr.update(open=True)
 
 
-with gr.Blocks(title="Chest X-Ray Detection") as demo:
+with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
 
-    gr.HTML(HEADER_HTML)
+    gr.HTML(HEADER_HTML, elem_classes=["header-host"])
 
     demo.load(fn=None, inputs=None, outputs=None, js=INIT_JS)
 
