@@ -472,53 +472,120 @@ def _load_asset_data_uri(filename):
         return ""
 
 
+def _radiograph_svg(uid, extra_layers="", viewbox="0 0 220 220"):
+    """Reusable crisp clinical chest-radiograph SVG illustration with unique gradient IDs."""
+    return (
+        f'<svg viewBox="{viewbox}" preserveAspectRatio="xMidYMid slice" '
+        f'class="thesis-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">'
+        f'<defs>'
+        f'<radialGradient id="{uid}-bg" cx="50%" cy="48%" r="65%">'
+        f'<stop offset="0%" stop-color="#1e2d3b"/>'
+        f'<stop offset="65%" stop-color="#121b24"/>'
+        f'<stop offset="100%" stop-color="#090e14"/>'
+        f'</radialGradient>'
+        f'<linearGradient id="{uid}-spine" x1="0%" y1="0%" x2="100%" y2="0%">'
+        f'<stop offset="0%" stop-color="#475569" stop-opacity="0.35"/>'
+        f'<stop offset="50%" stop-color="#94a3b8" stop-opacity="0.65"/>'
+        f'<stop offset="100%" stop-color="#475569" stop-opacity="0.35"/>'
+        f'</linearGradient>'
+        f'<radialGradient id="{uid}-heart" cx="45%" cy="45%" r="55%">'
+        f'<stop offset="0%" stop-color="#cbd5e1" stop-opacity="0.34"/>'
+        f'<stop offset="100%" stop-color="#64748b" stop-opacity="0.06"/>'
+        f'</radialGradient>'
+        f'<radialGradient id="{uid}-cam1" cx="50%" cy="50%" r="50%">'
+        f'<stop offset="0%" stop-color="#ef4444" stop-opacity="0.92"/>'
+        f'<stop offset="38%" stop-color="#f97316" stop-opacity="0.72"/>'
+        f'<stop offset="68%" stop-color="#eab308" stop-opacity="0.44"/>'
+        f'<stop offset="88%" stop-color="#22d3ee" stop-opacity="0.22"/>'
+        f'<stop offset="100%" stop-color="#1d4ed8" stop-opacity="0"/>'
+        f'</radialGradient>'
+        f'<radialGradient id="{uid}-cam2" cx="50%" cy="50%" r="50%">'
+        f'<stop offset="0%" stop-color="#ef4444" stop-opacity="0.95"/>'
+        f'<stop offset="36%" stop-color="#f59e0b" stop-opacity="0.74"/>'
+        f'<stop offset="66%" stop-color="#facc15" stop-opacity="0.45"/>'
+        f'<stop offset="86%" stop-color="#38bdf8" stop-opacity="0.24"/>'
+        f'<stop offset="100%" stop-color="#1d4ed8" stop-opacity="0"/>'
+        f'</radialGradient>'
+        f'<radialGradient id="{uid}-cam-wide" cx="50%" cy="50%" r="50%">'
+        f'<stop offset="0%" stop-color="#ef4444" stop-opacity="0.80"/>'
+        f'<stop offset="45%" stop-color="#f97316" stop-opacity="0.58"/>'
+        f'<stop offset="78%" stop-color="#eab308" stop-opacity="0.34"/>'
+        f'<stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>'
+        f'</radialGradient>'
+        f'</defs>'
+        f'<rect width="220" height="220" fill="url(#{uid}-bg)"/>'
+        f'<ellipse cx="110" cy="122" rx="92" ry="86" fill="#cbd5e1" fill-opacity="0.06"/>'
+        f'<text x="16" y="39" fill="#cbd5e1" fill-opacity="0.68" '
+        f'font-family="AnthropicMono, monospace" font-size="11" font-weight="700">R</text>'
+        f'<path d="M98 48 Q72 42 40 56" fill="none" stroke="#94a3b8" stroke-opacity="0.42" stroke-width="5" stroke-linecap="round"/>'
+        f'<path d="M122 48 Q148 42 180 56" fill="none" stroke="#94a3b8" stroke-opacity="0.42" stroke-width="5" stroke-linecap="round"/>'
+        f'<g fill="none" stroke="#94a3b8" stroke-opacity="0.28" stroke-width="5.5" stroke-linecap="round">'
+        f'<path d="M98 62 Q68 62 42 74"/><path d="M122 62 Q152 62 178 74"/>'
+        f'<path d="M98 79 Q64 80 38 94"/><path d="M122 79 Q156 80 182 94"/>'
+        f'<path d="M98 96 Q62 98 37 113"/><path d="M122 96 Q158 98 183 113"/>'
+        f'<path d="M98 113 Q62 116 38 131"/><path d="M122 113 Q158 116 182 131"/>'
+        f'<path d="M98 130 Q65 134 42 148"/><path d="M122 130 Q155 134 178 148"/>'
+        f'<path d="M98 147 Q69 151 47 164"/><path d="M122 147 Q151 151 173 164"/>'
+        f'</g>'
+        f'<path d="M97 52 C74 52 50 78 46 122 C44 146 46 164 52 170 C68 164 84 162 97 162 Z" fill="#070d14" fill-opacity="0.48"/>'
+        f'<path d="M123 52 C146 52 170 78 174 122 C176 146 174 164 168 170 C152 164 136 162 123 162 Z" fill="#070d14" fill-opacity="0.48"/>'
+        f'<rect x="100" y="18" width="20" height="184" rx="5" fill="url(#{uid}-spine)"/>'
+        f'<ellipse cx="118" cy="134" rx="22" ry="30" transform="rotate(-10 118 134)" fill="url(#{uid}-heart)"/>'
+        f'{extra_layers}'
+        f'</svg>'
+    )
+
+
+_SVG_LUNG_SEG_LAYER = (
+    '<path d="M97 50 C74 52 50 78 46 122 C44 146 46 164 52 170 C68 164 84 162 97 162 Z" '
+    'fill="#10b981" fill-opacity="0.34" stroke="#34d399" stroke-width="2.6" stroke-linejoin="round"/>'
+    '<path d="M123 50 C146 52 170 78 174 122 C176 146 174 164 168 170 C152 164 136 162 123 162 Z" '
+    'fill="#10b981" fill-opacity="0.34" stroke="#34d399" stroke-width="2.6" stroke-linejoin="round"/>'
+)
+
+_SVG_LUNG_CONTOUR_LAYER = (
+    '<path d="M97 50 C74 52 50 78 46 122 C44 146 46 164 52 170 C68 164 84 162 97 162 Z" '
+    'fill="none" stroke="#4ade80" stroke-opacity="0.82" stroke-width="1.9" stroke-linejoin="round"/>'
+    '<path d="M123 50 C146 52 170 78 174 122 C176 146 174 164 168 170 C152 164 136 162 123 162 Z" '
+    'fill="none" stroke="#4ade80" stroke-opacity="0.82" stroke-width="1.9" stroke-linejoin="round"/>'
+)
+
+
+def _svg_campp_layer(uid):
+    return (
+        f'<ellipse cx="76" cy="122" rx="44" ry="48" fill="url(#{uid}-cam1)"/>'
+        f'<ellipse cx="146" cy="108" rx="42" ry="44" fill="url(#{uid}-cam2)"/>'
+        + _SVG_LUNG_CONTOUR_LAYER
+        + '<rect x="46" y="64" width="128" height="106" rx="2" fill="none" stroke="#ef4444" stroke-width="2.6"/>'
+    )
+
+
+def _svg_cam_baseline_layer(uid):
+    return (
+        f'<ellipse cx="110" cy="116" rx="76" ry="62" fill="url(#{uid}-cam-wide)"/>'
+        + _SVG_LUNG_CONTOUR_LAYER
+        + '<rect x="34" y="54" width="152" height="122" rx="2" fill="none" stroke="#ef4444" stroke-width="2.4" stroke-dasharray="6 4"/>'
+    )
+
+
 def _build_welcome_report_html():
-    img_xray = _load_asset_data_uri("thesis_xray_input.jpg")
-    img_seg = _load_asset_data_uri("thesis_lung_seg.jpg")
-    img_cam = _load_asset_data_uri("thesis_gradcam_xai.jpg")
+    svg_xray = _radiograph_svg("cxr1")
+    svg_seg = _radiograph_svg("cxr2", _SVG_LUNG_SEG_LAYER)
+    svg_cam = _radiograph_svg("cxr3", _svg_campp_layer("cxr3"))
 
-    svg_xray = (
-        '<svg viewBox="0 0 120 120" class="thesis-fallback-svg" xmlns="http://www.w3.org/2000/svg">'
-        '<rect width="120" height="120" rx="10" fill="#ecfdf5"/>'
-        '<path d="M56 26v66M64 26v66M48 34c-14 6-22 24-22 46 0 8 6 12 14 10 8-2 12-8 14-14V34h-6z'
-        'M72 34c14 6 22 24 22 46 0 8-6 12-14 10-8-2-12-8-14-14V34h6z" '
-        'fill="none" stroke="#059669" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>'
-        '</svg>'
-    )
-    svg_seg = (
-        '<svg viewBox="0 0 120 120" class="thesis-fallback-svg" xmlns="http://www.w3.org/2000/svg">'
-        '<rect width="120" height="120" rx="10" fill="#ecfdf5"/>'
-        '<path d="M48 34c-14 6-22 24-22 46 0 8 6 12 14 10 8-2 12-8 14-14V34h-6z'
-        'M72 34c14 6 22 24 22 46 0 8-6 12-14 10-8-2-12-8-14-14V34h6z" '
-        'fill="#10b981" fill-opacity="0.28" stroke="#047857" stroke-width="3" stroke-dasharray="5 3"/>'
-        '</svg>'
-    )
-    svg_cam = (
-        '<svg viewBox="0 0 120 120" class="thesis-fallback-svg" xmlns="http://www.w3.org/2000/svg">'
-        '<rect width="120" height="120" rx="10" fill="#ecfdf5"/>'
-        '<circle cx="42" cy="64" r="18" fill="#f59e0b" fill-opacity="0.45"/>'
-        '<circle cx="78" cy="58" r="20" fill="#ef4444" fill-opacity="0.45"/>'
-        '<rect x="24" y="34" width="72" height="58" rx="4" fill="none" stroke="#dc2626" stroke-width="2.5"/>'
-        '</svg>'
-    )
-
-    def _card(uri, fallback_svg, step, title, desc):
-        media = (
-            f'<img src="{uri}" alt="{title}" class="thesis-thumb" />'
-            if uri else fallback_svg
-        )
+    def _card(svg_markup, step, title, desc):
         return (
             '<div class="thesis-card">'
-            f'<div class="thesis-media">{media}<span class="thesis-step">{step}</span></div>'
+            f'<div class="thesis-media">{svg_markup}<span class="thesis-step">{step}</span></div>'
             f'<div class="thesis-card-title">{title}</div>'
             f'<div class="thesis-card-desc">{desc}</div>'
             '</div>'
         )
 
     cards_html = "".join([
-        _card(img_xray, svg_xray, "01", "Chest X-Ray Input", "Standardized frontal radiograph"),
-        _card(img_seg,  svg_seg,  "02", "Lung Segmentation", "Anatomical PSPNet lung boundary"),
-        _card(img_cam,  svg_cam,  "03", "Grad-CAM++ XAI",    "Key diagnostic region heatmap"),
+        _card(svg_xray, "01", "Chest X-Ray Input", "Standardized frontal radiograph"),
+        _card(svg_seg,  "02", "Lung Segmentation", "Anatomical PSPNet lung boundary"),
+        _card(svg_cam,  "03", "Grad-CAM++ XAI",    "Key diagnostic region heatmap"),
     ])
 
     return f"""
@@ -542,7 +609,186 @@ def _build_welcome_report_html():
 """
 
 
+def _build_gradcam_preview_html():
+    p1 = _radiograph_svg("gcam1")
+    p2 = _radiograph_svg("gcam2", _svg_campp_layer("gcam2"))
+    return f"""
+<div class="svg-preview-shell">
+    <div class="svg-preview-hdr">
+        <span class="svg-preview-pill">Illustrative SVG Preview</span>
+        <span class="svg-preview-sub">Upload an X-Ray (or pick a sample) for live Grad-CAM++ localization</span>
+    </div>
+    <div class="svg-preview-grid cols-2">
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{p1}<span class="svg-tag-bl">Original X-Ray</span></div>
+            <div class="svg-panel-cap">Standardized 224&times;224 frontal radiograph input</div>
+        </div>
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{p2}<span class="svg-tag-bl accent">Grad-CAM++ &middot; XAI</span></div>
+            <div class="svg-panel-cap">Class-discriminative heatmap, lung contour &amp; peak bounding box</div>
+        </div>
+    </div>
+</div>
+"""
+
+
+def _build_cmp_preview_html():
+    p1 = _radiograph_svg("cmp1")
+    p2 = _radiograph_svg("cmp2", _svg_cam_baseline_layer("cmp2"))
+    p3 = _radiograph_svg("cmp3", _svg_campp_layer("cmp3"))
+    return f"""
+<div class="svg-preview-shell">
+    <div class="svg-preview-hdr">
+        <span class="svg-preview-pill">Illustrative SVG Preview</span>
+        <span class="svg-preview-sub">Upload an X-Ray and click <b>Grad-CAM vs ++</b> to compare live heatmaps</span>
+    </div>
+    <div class="svg-preview-grid cols-3">
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{p1}<span class="svg-tag-bl">Original X-Ray</span></div>
+            <div class="svg-panel-cap">Input chest radiograph</div>
+        </div>
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{p2}<span class="svg-tag-bl">Grad-CAM (Baseline)</span></div>
+            <div class="svg-panel-cap">Broader spatial attention map</div>
+        </div>
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{p3}<span class="svg-tag-bl accent">Grad-CAM++ (Primary)</span></div>
+            <div class="svg-panel-cap">Sharper multi-region focus &amp; bbox</div>
+        </div>
+    </div>
+</div>
+"""
+
+
+def _build_seg_preview_html():
+    p1 = _radiograph_svg("seg1")
+    p2 = _radiograph_svg(
+        "seg2",
+        '<rect width="220" height="220" fill="#030712" fill-opacity="0.34"/>' + _SVG_LUNG_SEG_LAYER,
+    )
+    # Zoomed Lung-ROI crop viewBox focusing strictly on the segmented lung fields
+    p3 = _radiograph_svg("seg3", _SVG_LUNG_CONTOUR_LAYER, viewbox="36 42 148 138")
+    return f"""
+<div class="svg-preview-shell">
+    <div class="svg-preview-hdr">
+        <span class="svg-preview-pill">Illustrative SVG Preview</span>
+        <span class="svg-preview-sub">Upload an X-Ray and click <b>Lung Segmentation</b> for live PSPNet boundaries</span>
+    </div>
+    <div class="svg-preview-grid cols-3">
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{p1}<span class="svg-tag-bl">Original X-Ray</span></div>
+            <div class="svg-panel-cap">Full-frame chest radiograph</div>
+        </div>
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{p2}<span class="svg-tag-bl accent">Predicted Lung Mask</span></div>
+            <div class="svg-panel-cap">Pretrained PSPNet anatomical contour</div>
+        </div>
+        <div class="svg-panel-card">
+            <div class="svg-panel-media">{p3}<span class="svg-tag-bl">Lung-ROI Crop</span></div>
+            <div class="svg-panel-cap">Tightly cropped thoracic lung region</div>
+        </div>
+    </div>
+</div>
+"""
+
+
+def _build_prob_preview_html():
+    bars = "".join(
+        f'<div class="viz-bar-row">'
+        f'<div class="viz-bar-label"><span class="prob-dot" style="background:{CLASS_COLORS[cn]}"></span>{cn}</div>'
+        f'<div class="viz-bar-track"><div class="viz-bar-fill viz-skel-bar" style="width:{w}%;background:{CLASS_COLORS[cn]}"></div></div>'
+        f'<div class="viz-bar-val viz-muted-val">--%</div>'
+        f'</div>'
+        for cn, w in (("COVID-19", 68), ("NORMAL", 22), ("PNEUMONIA", 34), ("TUBERCULOSIS", 16))
+    )
+    donut_svg = (
+        '<svg viewBox="0 0 128 128" class="viz-donut-svg" aria-label="Probability Preview">'
+        '<circle cx="64" cy="64" r="44" fill="none" stroke="var(--panel)" stroke-width="18" />'
+        '<circle cx="64" cy="64" r="44" fill="none" stroke="var(--acc)" stroke-opacity="0.38" '
+        'stroke-width="18" stroke-dasharray="140 136" stroke-linecap="round" transform="rotate(-90 64 64)" />'
+        '<text x="64" y="61" text-anchor="middle" class="viz-donut-pct">--%</text>'
+        '<text x="64" y="75" text-anchor="middle" class="viz-donut-lbl">AWAITING X-RAY</text>'
+        '</svg>'
+    )
+    legend = "".join(
+        f'<div class="viz-leg-item"><span class="prob-dot" style="background:{CLASS_COLORS[cn]}"></span>'
+        f'<span class="viz-leg-name">{cn}</span><span class="viz-leg-val">--%</span></div>'
+        for cn in CLASS_NAMES
+    )
+    return f"""
+<div class="svg-preview-shell">
+    <div class="svg-preview-hdr">
+        <span class="svg-preview-pill">SVG Preview</span>
+        <span class="svg-preview-sub">Upload an X-Ray to compute live 4-class probabilities</span>
+    </div>
+    <div class="viz-grid-2">
+        <div class="viz-card">
+            <div class="viz-title">Class Probabilities &mdash; Bar Chart</div>
+            <div class="viz-bars">{bars}</div>
+        </div>
+        <div class="viz-card">
+            <div class="viz-title">Class Probabilities &mdash; Distribution</div>
+            <div class="viz-donut-wrap">
+                {donut_svg}
+                <div class="viz-legend">{legend}</div>
+            </div>
+        </div>
+    </div>
+</div>
+"""
+
+
+def _build_breakdown_preview_html():
+    cards = "".join(
+        f'<div class="viz-sc-row">'
+        f'<div class="viz-sc-bg" style="width:{w}%;background:{CLASS_COLORS[cn]}"></div>'
+        f'<span class="viz-sc-name">{cn}</span>'
+        f'<span class="viz-sc-val viz-muted-val">--%</span>'
+        f'</div>'
+        for cn, w in (("COVID-19", 55), ("NORMAL", 28), ("PNEUMONIA", 36), ("TUBERCULOSIS", 20))
+    )
+    radar_svg = (
+        '<svg viewBox="0 0 240 184" class="viz-radar-svg" aria-label="Radar Preview">'
+        '<polygon points="120,76.5 135.5,92 120,107.5 104.5,92" fill="none" stroke="var(--bdr)" stroke-width="1"/>'
+        '<polygon points="120,61 151,92 120,123 89,92" fill="none" stroke="var(--bdr)" stroke-width="1"/>'
+        '<polygon points="120,45.5 166.5,92 120,138.5 73.5,92" fill="none" stroke="var(--bdr)" stroke-width="1"/>'
+        '<polygon points="120,30 182,92 120,154 58,92" fill="none" stroke="var(--bdr)" stroke-width="1"/>'
+        '<line x1="120" y1="30" x2="120" y2="154" stroke="var(--bdr)" stroke-width="1"/>'
+        '<line x1="58" y1="92" x2="182" y2="92" stroke="var(--bdr)" stroke-width="1"/>'
+        '<polygon points="120,48 152,92 120,124 94,92" fill="var(--acc)" fill-opacity="0.16" '
+        'stroke="var(--acc)" stroke-width="1.8" stroke-dasharray="4 3"/>'
+        '<text x="120" y="19" text-anchor="middle" class="viz-radar-lbl">COVID-19</text>'
+        '<text x="191" y="95.5" text-anchor="start" class="viz-radar-lbl">NORMAL</text>'
+        '<text x="120" y="172" text-anchor="middle" class="viz-radar-lbl">PNEUMONIA</text>'
+        '<text x="49" y="95.5" text-anchor="end" class="viz-radar-lbl">TB</text>'
+        '</svg>'
+    )
+    return f"""
+<div class="svg-preview-shell">
+    <div class="svg-preview-hdr">
+        <span class="svg-preview-pill">SVG Preview</span>
+        <span class="svg-preview-sub">Upload an X-Ray to view live score cards &amp; radar profile</span>
+    </div>
+    <div class="viz-grid-2">
+        <div class="viz-card">
+            <div class="viz-title">Model Breakdown &mdash; Score Cards</div>
+            <div class="viz-sc-list">{cards}</div>
+        </div>
+        <div class="viz-card">
+            <div class="viz-title">Model Breakdown &mdash; Radar</div>
+            <div class="viz-radar-wrap">{radar_svg}</div>
+        </div>
+    </div>
+</div>
+"""
+
+
 _WELCOME_REPORT_HTML = _build_welcome_report_html()
+_EMPTY_GRADCAM_HTML = _build_gradcam_preview_html()
+_EMPTY_CMP_HTML = _build_cmp_preview_html()
+_EMPTY_SEG_HTML = _build_seg_preview_html()
+_EMPTY_PROB_HTML = _build_prob_preview_html()
+_EMPTY_BREAKDOWN_HTML = _build_breakdown_preview_html()
 
 _CLASS_SUMMARY = {
     "NORMAL": (
@@ -562,10 +808,6 @@ _CLASS_SUMMARY = {
         "Please consult a qualified physician for clinical confirmation."
     ),
 }
-
-
-_EMPTY_PROB_HTML = '<div class="viz-empty">Upload a chest X-ray image to view class probability charts.</div>'
-_EMPTY_BREAKDOWN_HTML = '<div class="viz-empty">Upload a chest X-ray image to view score cards and radar breakdown.</div>'
 
 
 def _html_prob(probs, model_name):
@@ -769,8 +1011,16 @@ def run_inference(image, model_choice, enable_cam=False):
     plt.close("all")
     if image is None:
         return (
-            None, _EMPTY_PROB_HTML, _WELCOME_REPORT_HTML, _EMPTY_BREAKDOWN_HTML,
-            None, None, gr.update(visible=True),
+            gr.update(value=None, visible=False),   # gradcam_out
+            gr.update(visible=True),                # gradcam_preview (SVG)
+            _EMPTY_PROB_HTML,                       # prob_out (SVG)
+            _WELCOME_REPORT_HTML,                   # result_out (SVG)
+            _EMPTY_BREAKDOWN_HTML,                  # breakdown_out (SVG)
+            gr.update(value=None, visible=False),   # cmp_out
+            gr.update(visible=True),                # cmp_preview (SVG)
+            gr.update(value=None, visible=False),   # seg_out
+            gr.update(visible=True),                # seg_preview (SVG)
+            gr.update(visible=True),                # sample_tray
         )
 
     img_rgb = image.convert("RGB")
@@ -783,8 +1033,11 @@ def run_inference(image, model_choice, enable_cam=False):
     if model_choice == "no-model":
         msg = "No model is available yet. Train or restore the checkpoint files to enable inference."
         return (
-            None, _EMPTY_PROB_HTML, f'<div class="report-card">{msg}</div>',
-            _EMPTY_BREAKDOWN_HTML, None, None, gr.update(visible=False),
+            gr.update(value=None, visible=False), gr.update(visible=True),
+            _EMPTY_PROB_HTML, f'<div class="report-card">{msg}</div>', _EMPTY_BREAKDOWN_HTML,
+            gr.update(value=None, visible=False), gr.update(visible=True),
+            gr.update(value=None, visible=False), gr.update(visible=True),
+            gr.update(visible=False),
         )
 
     if use_ens:
@@ -800,8 +1053,12 @@ def run_inference(image, model_choice, enable_cam=False):
         mdl = LOADED_MODELS.get(model_choice)
         if mdl is None:
             return (
-                None, _EMPTY_PROB_HTML, f'<div class="report-card">{model_choice} not loaded.</div>',
-                _EMPTY_BREAKDOWN_HTML, None, None, gr.update(visible=False),
+                gr.update(value=None, visible=False), gr.update(visible=True),
+                _EMPTY_PROB_HTML, f'<div class="report-card">{model_choice} not loaded.</div>',
+                _EMPTY_BREAKDOWN_HTML,
+                gr.update(value=None, visible=False), gr.update(visible=True),
+                gr.update(value=None, visible=False), gr.update(visible=True),
+                gr.update(visible=False),
             )
         pred_c, avg = predict_single(mdl, inp)
         conf = float(avg[pred_c])
@@ -814,16 +1071,27 @@ def run_inference(image, model_choice, enable_cam=False):
     pred = CLASS_NAMES[pred_c]
 
     if not enable_cam:
-        gf = None
+        gf_upd = gr.update(value=None, visible=False)
+        gp_upd = gr.update(visible=True)
     elif use_ens:
-        gf = _blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap.")
+        gf_upd = gr.update(
+            value=_blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap."),
+            visible=True,
+        )
+        gp_upd = gr.update(visible=False)
     else:
-        gf = _fig_gradcam(raw_np, cam_img, pred, conf, used, activation, lung_mask)
+        gf_upd = gr.update(value=_fig_gradcam(raw_np, cam_img, pred, conf, used, activation, lung_mask), visible=True)
+        gp_upd = gr.update(visible=False)
 
     pf = _html_prob(avg, used)
     bf = _html_breakdown(per, single=(not use_ens))
     md = _build_md(pred, conf, avg, used, activation, per if use_ens else None)
-    return (gf, pf, md, bf, None, None, gr.update(visible=False))
+    return (
+        gf_upd, gp_upd, pf, md, bf,
+        gr.update(value=None, visible=False), gr.update(visible=True),
+        gr.update(value=None, visible=False), gr.update(visible=True),
+        gr.update(visible=False),
+    )
 
 # ── FIGURE HELPERS (White + Medical Green Clinical Palette) ──
 BG   = "#ffffff"; CARD = "#f4faf7"; PANEL = "#d6eae1"
@@ -1980,6 +2248,126 @@ button.details-toggle-btn:hover {
     transform: translateY(0) !important;
 }
 
+/* ── Pre-Upload Clinical SVG Previews for Technical Panels ── */
+.svg-preview-shell {
+    padding: 0.25rem 0.1rem 0.2rem;
+}
+.svg-preview-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-bottom: 0.65rem;
+    padding: 0.42rem 0.68rem;
+    border-radius: 9px;
+    background: var(--bg);
+    border: 1px dashed var(--bdr-strong);
+}
+.svg-preview-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.55rem;
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--acc-dark) !important;
+    border: 1px solid var(--btn-tool-bdr);
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+.svg-preview-sub {
+    font-size: 0.77rem;
+    color: var(--mut) !important;
+}
+.svg-preview-sub b {
+    color: var(--wht) !important;
+}
+.svg-preview-grid {
+    display: grid;
+    gap: 0.72rem;
+}
+.svg-preview-grid.cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 580px;
+    margin: 0 auto;
+}
+.svg-preview-grid.cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.svg-panel-card {
+    background: var(--bg);
+    border: 1px solid var(--bdr);
+    border-radius: 11px;
+    padding: 0.48rem;
+}
+.svg-panel-media {
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #090e14;
+    aspect-ratio: 1 / 1;
+    max-height: 225px;
+    margin: 0 auto 0.42rem;
+    border: 1px solid var(--bdr);
+}
+.gradio-container .svg-panel-media svg.thesis-svg {
+    width: 100% !important;
+    height: 100% !important;
+    display: block !important;
+}
+.svg-tag-bl {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    padding: 0.14rem 0.48rem;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.84);
+    color: #e2e8f0 !important;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.61rem;
+    font-weight: 700;
+}
+.svg-tag-bl.accent {
+    background: rgba(4, 120, 87, 0.92);
+    color: #ffffff !important;
+    border-color: rgba(110, 231, 183, 0.55);
+}
+.svg-panel-cap {
+    font-size: 0.73rem;
+    color: var(--mut) !important;
+    text-align: center;
+    line-height: 1.35;
+}
+.viz-skel-bar {
+    opacity: 0.42;
+}
+.viz-muted-val {
+    color: var(--mut) !important;
+}
+@media (max-width: 680px) {
+    .svg-preview-grid.cols-2,
+    .svg-preview-grid.cols-3 {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        scroll-snap-type: x mandatory !important;
+        -webkit-overflow-scrolling: touch !important;
+        gap: 0.55rem !important;
+        padding-bottom: 0.3rem !important;
+    }
+    .svg-preview-grid .svg-panel-card {
+        flex: 0 0 68% !important;
+        min-width: 165px !important;
+        max-width: 225px !important;
+        scroll-snap-align: start !important;
+    }
+}
+
 /* Instant Native SVG/HTML Diagnostic Charts (Probabilities & Model Breakdown) */
 .viz-empty {
     text-align: center;
@@ -2399,8 +2787,9 @@ html.theme-dark .empty-badge, gradio-app.theme-dark .empty-badge {
     border: 1px solid var(--bdr);
 }
 .gradio-container .thesis-media img.thesis-thumb,
+.gradio-container .thesis-media svg.thesis-svg,
 .gradio-container .thesis-media svg.thesis-fallback-svg,
-.thesis-thumb, .thesis-fallback-svg {
+.thesis-thumb, .thesis-svg, .thesis-fallback-svg {
     width: 100% !important;
     height: 100% !important;
     object-fit: cover !important;
@@ -3572,17 +3961,22 @@ def run_seg_panel(image):
 def _toggle_gradcam(on, image, model_choice):
     plt.close("all")
     if not on:
-        return gr.update(visible=False), gr.update(), gr.update()
+        return gr.update(visible=False), gr.update(), gr.update(), gr.update()
     if image is None:
         return (
             gr.update(visible=True),
-            _blank_fig("Upload a chest X-ray image to generate Grad-CAM++ heatmap."),
+            gr.update(value=None, visible=False),
+            gr.update(visible=True),
             gr.update(),
         )
     if model_choice == "Weighted Ensemble" or model_choice not in LOADED_MODELS:
         return (
             gr.update(visible=True),
-            _blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap."),
+            gr.update(
+                value=_blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap."),
+                visible=True,
+            ),
+            gr.update(visible=False),
             gr.update(),
         )
     mdl = LOADED_MODELS[model_choice]
@@ -3594,15 +3988,40 @@ def _toggle_gradcam(on, image, model_choice):
     cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
     gf = _fig_gradcam(raw_np, cam_img, pred, conf, model_choice, activation, lung_mask)
     md = _build_md(pred, conf, avg, model_choice, activation, None)
-    return gr.update(visible=True), gf, md
+    return (
+        gr.update(visible=True),
+        gr.update(value=gf, visible=True),
+        gr.update(visible=False),
+        md,
+    )
 
 
 def _run_cam_compare_and_open(image, model_choice):
-    return run_cam_compare(image, model_choice), gr.update(open=True)
+    if image is None:
+        return (
+            gr.update(value=None, visible=False),
+            gr.update(visible=True),
+            gr.update(open=True),
+        )
+    return (
+        gr.update(value=run_cam_compare(image, model_choice), visible=True),
+        gr.update(visible=False),
+        gr.update(open=True),
+    )
 
 
 def _run_seg_and_open(image):
-    return run_seg_panel(image), gr.update(open=True)
+    if image is None:
+        return (
+            gr.update(value=None, visible=False),
+            gr.update(visible=True),
+            gr.update(open=True),
+        )
+    return (
+        gr.update(value=run_seg_panel(image), visible=True),
+        gr.update(visible=False),
+        gr.update(open=True),
+    )
 
 
 _DETAILS_BTN_HTML = (
@@ -3720,13 +4139,16 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 gr.HTML('<div class="tech-banner">🔬 Technical Analysis &amp; Explainability (XAI)</div>')
 
                 with gr.Accordion("🔥 Grad-CAM++ XAI", open=True, visible=False, elem_classes=["result-section"]) as gradcam_section:
-                    gradcam_out = gr.Plot(value=None, show_label=False)
+                    gradcam_preview = gr.HTML(_EMPTY_GRADCAM_HTML, visible=True)
+                    gradcam_out = gr.Plot(value=None, show_label=False, visible=False)
 
                 with gr.Accordion("🔬 Grad-CAM vs Grad-CAM++", open=False, elem_classes=["result-section"]) as cmp_section:
-                    cmp_out = gr.Plot(value=None, show_label=False)
+                    cmp_preview = gr.HTML(_EMPTY_CMP_HTML, visible=True)
+                    cmp_out = gr.Plot(value=None, show_label=False, visible=False)
 
                 with gr.Accordion("🫁 Lung Segmentation  (original → mask → ROI)", open=False, elem_classes=["result-section"]) as seg_section:
-                    seg_out = gr.Plot(value=None, show_label=False)
+                    seg_preview = gr.HTML(_EMPTY_SEG_HTML, visible=True)
+                    seg_out = gr.Plot(value=None, show_label=False, visible=False)
                     if _SEG_LINK_HTML:
                         gr.HTML(_SEG_LINK_HTML)
                     gr.Markdown(_SEG_DISCLAIMER_MD)
@@ -3778,11 +4200,18 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
             show_progress="hidden",
         )
 
-    # Auto-predict on image upload/change (also auto-hides Sample Tray when loaded & restores on clear)
+    # Auto-predict on image upload/change (also toggles SVG previews vs live outputs & Sample Tray)
+    _inf_outputs = [
+        gradcam_out, gradcam_preview,
+        prob_out, result_out, breakdown_out,
+        cmp_out, cmp_preview,
+        seg_out, seg_preview,
+        sample_tray,
+    ]
     image_input.change(
         fn=run_inference,
         inputs=[image_input, model_select, enable_cam],
-        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out, sample_tray],
+        outputs=_inf_outputs,
         show_progress="minimal",
     )
 
@@ -3790,22 +4219,22 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
     run_btn.click(
         fn=run_inference,
         inputs=[image_input, model_select, enable_cam],
-        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out, sample_tray],
+        outputs=_inf_outputs,
         show_progress="minimal",
     )
 
-    # Grad-CAM++ toggle: immediately show & compute if an image is already loaded
+    # Grad-CAM++ toggle: shows SVG preview if no image uploaded, or live Grad-CAM++ immediately if loaded
     enable_cam.change(
         fn=_toggle_gradcam,
         inputs=[enable_cam, image_input, model_select],
-        outputs=[gradcam_section, gradcam_out, result_out],
+        outputs=[gradcam_section, gradcam_out, gradcam_preview, result_out],
         show_progress="minimal",
     )
 
     cmp_btn.click(
         fn=_run_cam_compare_and_open,
         inputs=[image_input, model_select],
-        outputs=[cmp_out, cmp_section],
+        outputs=[cmp_out, cmp_preview, cmp_section],
         show_progress="minimal",
     )
 
@@ -3813,7 +4242,7 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
         seg_btn.click(
             fn=_run_seg_and_open,
             inputs=[image_input],
-            outputs=[seg_out, seg_section],
+            outputs=[seg_out, seg_preview, seg_section],
             show_progress="minimal",
         )
 
