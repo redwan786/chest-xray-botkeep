@@ -434,17 +434,318 @@ def predict_single(model, inp):
         probs = torch.softmax(model(inp), 1)[0].cpu().numpy()
     return int(np.argmax(probs)), probs
 
-def get_gradcam(model, key, inp, raw_np):
+_SEG_LOCK = threading.Lock()
+_SEG_CACHE_MEM = {}
+_SEG_CACHE_MAX = 6
+
+
+def _img_cache_key(img_u8_224: np.ndarray) -> str:
+    import hashlib
+    return hashlib.sha1(np.ascontiguousarray(img_u8_224).tobytes()).hexdigest()
+
+
+def _run_pspnet_full(raw_u8: np.ndarray, working_shape=(224, 224)) -> dict:
+    """Run the already-loaded pretrained PSPNet once per unique image (cached in RAM)
+    and return BOTH binary lung masks/bbox AND anatomical organ-coherence metrics
+    used by Stage 2 Chest X-Ray validation."""
+    if not lung_seg.is_available():
+        return {"success": False, "error": "torchxrayvision is not installed on this deployment", "anatomy": None}
+
+    key = f"{_img_cache_key(raw_u8)}|{working_shape[0]}x{working_shape[1]}"
+    with _SEG_LOCK:
+        cached = _SEG_CACHE_MEM.get(key)
+        if cached is not None:
+            return cached
+
+    try:
+        import torchxrayvision as xrv
+        import torchvision
+
+        model = lung_seg._get_model()
+        img = lung_seg._to_single_channel_normalized(raw_u8)
+        seg_tf = torchvision.transforms.Compose([
+            xrv.datasets.XRayCenterCrop(),
+            xrv.datasets.XRayResizer(512),
+        ])
+        img_512 = seg_tf(img)
+        tensor = torch.from_numpy(img_512).unsqueeze(0).float()
+        tensor = tensor.to(next(model.parameters()).device)
+
+        with torch.inference_mode():
+            output = model(tensor)
+            probs = torch.sigmoid(output)[0].cpu().numpy()  # (14, 512, 512)
+
+        targets = list(model.targets)
+        left_idx = targets.index("Left Lung")
+        right_idx = targets.index("Right Lung")
+        left_p = probs[left_idx]
+        right_p = probs[right_idx]
+        left_m512 = left_p > 0.5
+        right_m512 = right_p > 0.5
+        comb_m512 = left_m512 | right_m512
+
+        left_frac = float(left_m512.mean())
+        right_frac = float(right_m512.mean())
+        lung_frac = float(comb_m512.mean())
+        lung_peak = float(max(left_p.max(), right_p.max()))
+
+        conf_vals = []
+        if left_m512.any():
+            conf_vals.append(left_p[left_m512])
+        if right_m512.any():
+            conf_vals.append(right_p[right_m512])
+        lung_conf_mean = float(np.concatenate(conf_vals).mean()) if conf_vals else 0.0
+
+        def _centroid(mask_bool):
+            ys, xs = np.where(mask_bool)
+            if len(xs) == 0:
+                return 0.5, 0.5
+            h5, w5 = mask_bool.shape
+            return float(xs.mean() / w5), float(ys.mean() / h5)
+
+        left_cx, _ = _centroid(left_m512)
+        right_cx, _ = _centroid(right_m512)
+        lung_cx, lung_cy = _centroid(comb_m512)
+        bilateral_sep = abs(left_cx - right_cx) if (left_m512.any() and right_m512.any()) else 0.0
+
+        min_lung_px = min(int(left_m512.sum()), int(right_m512.sum()))
+        overlap_ratio = float((left_m512 & right_m512).sum() / min_lung_px) if min_lung_px > 0 else 0.0
+
+        support_names = (
+            "Heart", "Spine", "Mediastinum",
+            "Left Clavicle", "Right Clavicle", "Aorta", "Facies Diaphragmatica",
+        )
+        support_count = 0
+        spine_present = False
+        heart_present = False
+        for sname in support_names:
+            if sname not in targets:
+                continue
+            sp = probs[targets.index(sname)]
+            sm = sp > 0.5
+            s_area = float(sm.mean())
+            s_peak = float(sp.max())
+            if s_area >= 0.005 and s_peak >= 0.65:
+                support_count += 1
+                if sname == "Spine" and s_area >= 0.012:
+                    spine_present = True
+                if sname in ("Heart", "Mediastinum") and s_area >= 0.012:
+                    heart_present = True
+
+        left_mask = lung_seg._resize_mask(left_m512, working_shape)
+        right_mask = lung_seg._resize_mask(right_m512, working_shape)
+        lung_mask = left_mask | right_mask
+        bbox = lung_seg._mask_bbox(lung_mask)
+
+        result = {
+            "success": True,
+            "error": None,
+            "left_lung_mask": left_mask,
+            "right_lung_mask": right_mask,
+            "lung_mask": lung_mask,
+            "bbox": bbox,
+            "anatomy": {
+                "left_frac": left_frac,
+                "right_frac": right_frac,
+                "lung_frac": lung_frac,
+                "lung_conf_mean": lung_conf_mean,
+                "lung_peak": lung_peak,
+                "left_cx": left_cx,
+                "right_cx": right_cx,
+                "lung_cx": lung_cx,
+                "lung_cy": lung_cy,
+                "bilateral_sep": bilateral_sep,
+                "overlap_ratio": overlap_ratio,
+                "support_count": support_count,
+                "spine_present": spine_present,
+                "heart_present": heart_present,
+            },
+        }
+    except Exception as e:
+        print(f"PSPNet full inference err: {e}", flush=True)
+        return {"success": False, "error": f"{type(e).__name__}: {e}", "anatomy": None}
+
+    with _SEG_LOCK:
+        if len(_SEG_CACHE_MEM) >= _SEG_CACHE_MAX:
+            _SEG_CACHE_MEM.pop(next(iter(_SEG_CACHE_MEM)))
+        _SEG_CACHE_MEM[key] = result
+    return result
+
+
+def _stage1_photometric_check(img_rgb: Image.Image):
+    """Stage 1 (<5ms): Reject selfies, color photos, UI screenshots, white documents,
+    blank frames, and extreme aspect ratios while allowing real X-rays (including
+    phone-captured X-rays with uniform warm/cool lightbox tint or a minor desk border)."""
+    w, h = img_rgb.size
+    if min(w, h) < 64:
+        return False, "Image resolution is too low to be a diagnostic chest X-ray."
+    aspect = max(w / max(h, 1), h / max(w, 1))
+    if aspect > 2.8:
+        return False, "Image aspect ratio does not match a standard chest radiograph."
+
+    arr = np.asarray(img_rgb.resize((224, 224), Image.BILINEAR), dtype=np.float32) / 255.0
+    # Evaluate color diversity on the central 75% so a small colored desk/wall border around a photographed film is tolerated
+    c = arr[28:196, 28:196, :]
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    raw_diff = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+    raw_mean = float(raw_diff.mean())
+
+    rf, gf, bf = r.ravel(), g.ravel(), b.ravel()
+    def _pcorr(a, b_):
+        sa, sb = float(a.std()), float(b_.std())
+        if sa < 1e-4 or sb < 1e-4:
+            return 1.0
+        return float(np.corrcoef(a, b_)[0, 1])
+    min_corr = min(_pcorr(rf, gf), _pcorr(gf, bf), _pcorr(rf, bf))
+
+    # Remove single global lighting tint (gray-world white balance)
+    rm, gm, bm = max(float(r.mean()), 0.05), max(float(g.mean()), 0.05), max(float(b.mean()), 0.05)
+    m_all = (rm + gm + bm) / 3.0
+    r_wb = np.clip(r * (m_all / rm), 0.0, 1.0)
+    g_wb = np.clip(g * (m_all / gm), 0.0, 1.0)
+    b_wb = np.clip(b * (m_all / bm), 0.0, 1.0)
+    wb_diff = np.maximum(np.maximum(r_wb, g_wb), b_wb) - np.minimum(np.minimum(r_wb, g_wb), b_wb)
+    wb_mean = float(wb_diff.mean())
+    wb_p90 = float(np.percentile(wb_diff, 90))
+
+    lum = 0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]
+    c_lum = 0.299 * r + 0.587 * g + 0.114 * b
+    lum_std = float(lum.std())
+    c_lum_std = float(c_lum.std())
+    bright_frac = float((lum > 0.90).mean())
+    dark_frac = float((lum < 0.04).mean())
+
+    if lum_std < 0.045 or c_lum_std < 0.035:
+        return False, "Image appears blank or has insufficient radiographic contrast."
+    if bright_frac > 0.58:
+        return False, "Bright document, text page, or screenshot detected instead of a chest X-ray."
+    if dark_frac > 0.85:
+        return False, "Image is predominantly dark and lacks visible thoracic anatomy."
+    if wb_mean > 0.020 or wb_p90 > 0.048 or (min_corr < 0.985 and raw_mean > 0.025):
+        return False, "Color photograph or non-radiograph image detected (chest X-rays are monochromatic grayscale scans)."
+
+    return True, ""
+
+
+def _stage2_anatomy_check(anatomy: dict):
+    """Stage 2: Verify thoracic chest X-ray anatomy from PSPNet's 14 organ probability maps.
+    Catches B&W selfies, hand/limb/dental X-rays, brain MRIs, dark screenshots, and random grayscale images
+    while preserving severe pathology chest X-rays (including unilateral white-out effusion)."""
+    if not anatomy:
+        return True, ""
+
+    lung_frac = anatomy["lung_frac"]
+    left_frac = anatomy["left_frac"]
+    right_frac = anatomy["right_frac"]
+    lung_conf = anatomy["lung_conf_mean"]
+    lung_peak = anatomy["lung_peak"]
+    lung_cx = anatomy["lung_cx"]
+    lung_cy = anatomy["lung_cy"]
+    bilateral_sep = anatomy["bilateral_sep"]
+    overlap_ratio = anatomy["overlap_ratio"]
+    support_count = anatomy["support_count"]
+    spine_present = anatomy["spine_present"]
+
+    if lung_frac < 0.06 or lung_frac > 0.72:
+        return False, "No valid thoracic lung fields were detected in this image."
+    if lung_peak < 0.72 or lung_conf < 0.62:
+        return False, "Detected structures do not match chest X-ray lung anatomy with sufficient confidence."
+    if not (0.15 <= lung_cx <= 0.85 and 0.15 <= lung_cy <= 0.85):
+        return False, "Lung region framing does not match a frontal chest radiograph."
+
+    bilateral_ok = (
+        left_frac >= 0.015
+        and right_frac >= 0.015
+        and bilateral_sep >= 0.12
+        and overlap_ratio <= 0.25
+        and support_count >= 2
+    )
+    severe_unilateral_ok = (
+        max(left_frac, right_frac) >= 0.08
+        and lung_conf >= 0.72
+        and spine_present
+        and support_count >= 3
+    )
+
+    if not (bilateral_ok or severe_unilateral_ok):
+        return False, "Anatomical chest structures (bilateral lungs, spine, and mediastinum) were not clearly identified."
+
+    return True, ""
+
+
+def _validate_chest_xray(img_rgb: Image.Image, raw_u8: np.ndarray = None):
+    """2-Stage Chest X-Ray Gatekeeper:
+    1) Instant photometric & structural screening (<5 ms).
+    2) Pretrained PSPNet anatomical thoracic verification (cached for Grad-CAM++ & Lung Segmentation).
+    Returns (is_valid, reason, stage_label, seg_dict_or_None)."""
+    ok1, reason1 = _stage1_photometric_check(img_rgb)
+    if not ok1:
+        return False, reason1, "Stage 1 · Image Screening", None
+
+    if not lung_seg.is_available():
+        return True, "", "Stage 1 · Passed", None
+
+    if raw_u8 is None:
+        raw_u8 = np.array(img_rgb.resize((224, 224)), dtype=np.uint8)
+    seg = _run_pspnet_full(raw_u8, working_shape=raw_u8.shape[:2])
+    if seg.get("success") and seg.get("anatomy") is not None:
+        ok2, reason2 = _stage2_anatomy_check(seg["anatomy"])
+        if not ok2:
+            return False, reason2, "Stage 2 · Anatomical Check", seg
+    return True, "", "Verified Chest X-Ray", seg
+
+
+def _build_invalid_xray_html(reason: str, stage: str = "Input Validation"):
+    import html as _html
+    return f"""
+<div class="report-card invalid-xray-card" role="alert">
+    <div class="invalid-badge">
+        <span class="invalid-dot"></span> Valid Chest X-Ray Not Detected &middot; {_html.escape(stage)}
+    </div>
+    <div class="invalid-icon-wrap" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="52" height="52" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="4" y="4" width="56" height="56" rx="16" fill="#fef2f2" stroke="#fca5a5" stroke-width="2"/>
+            <path d="M32 18v16" stroke="#dc2626" stroke-width="3.4" stroke-linecap="round"/>
+            <circle cx="32" cy="43" r="2.6" fill="#dc2626"/>
+        </svg>
+    </div>
+    <div class="invalid-title">Please Upload a Frontal Chest X-Ray</div>
+    <div class="invalid-reason">{_html.escape(reason)}</div>
+    <div class="invalid-tips">
+        <div class="invalid-tip-item"><strong>✓ Frontal View</strong><span>Standard PA or AP chest radiograph</span></div>
+        <div class="invalid-tip-item"><strong>✓ Grayscale Scan</strong><span>Original X-ray export (JPG / PNG)</span></div>
+        <div class="invalid-tip-item"><strong>✓ Clear Framing</strong><span>Full thoracic lung fields visible</span></div>
+    </div>
+    <div class="report-note">
+        Disease classification and XAI heatmaps are automatically paused for non-radiograph
+        uploads (such as selfies, color photos, documents, or non-chest scans) to prevent
+        misleading diagnostic predictions.
+    </div>
+</div>
+"""
+
+
+def _build_invalid_panel_html(reason: str):
+    import html as _html
+    return f"""
+<div class="invalid-panel-notice" role="status">
+    <span class="invalid-panel-pill">⚠️ Skipped</span>
+    <span class="invalid-panel-text">Upload a valid frontal chest X-ray to run this panel. ({_html.escape(reason)})</span>
+</div>
+"""
+
+
+def get_gradcam(model, key, inp, raw_np, precomputed_seg=None):
     """Grad-CAM++ (primary explainability method) via the shared xray.gradcam
-    module — same target-layer/reshape logic as chest_xray_detection.py and
-    predict.py, instead of a third hand-rolled copy. Also runs the real lung
-    segmentation model (Stage 2/22) when installed on this Space, and always
-    degrades gracefully to the Stage 1 foreground heuristic if it isn't."""
+    module — reuses cached PSPNet lung segmentation when available so we never
+    run PSPNet twice on the same image."""
     lung_mask = None
-    if lung_seg.is_available():
+    if precomputed_seg and precomputed_seg.get("success"):
+        lung_mask = precomputed_seg.get("lung_mask")
+    elif lung_seg.is_available():
         try:
-            seg = lung_seg.segment_lungs((raw_np * 255).astype(np.uint8), working_shape=raw_np.shape[:2])
-            if seg["success"]:
+            seg = _run_pspnet_full((raw_np * 255).astype(np.uint8), working_shape=raw_np.shape[:2])
+            if seg.get("success"):
                 lung_mask = seg["lung_mask"]
         except Exception as e:
             print(f"Lung segmentation err ({key}): {e}")
@@ -1169,7 +1470,7 @@ def run_inference(image, model_choice=None, enable_cam=False):
         gr.update(value=None, visible=False),
         gcam_prev_loading,
         _loading_card_html("Computing Class Probabilities...", "Evaluating 4-class softmax distribution", compact=True),
-        _loading_card_html("Analyzing Chest X-Ray...", "Running EfficientNetV2-S deep learning diagnostic screening"),
+        _loading_card_html("Analyzing Chest X-Ray...", "Validating radiograph anatomy & running EfficientNetV2-S screening"),
         _loading_card_html("Building Model Breakdown...", "Preparing score cards & radar profile", compact=True),
         gr.update(value=None, visible=False),
         gr.update(),
@@ -1183,8 +1484,30 @@ def run_inference(image, model_choice=None, enable_cam=False):
             plt.close("all")
 
         img_rgb = image.convert("RGB")
+        raw_u8  = np.array(img_rgb.resize((224, 224)), dtype=np.uint8)
+
+        # 2-Stage Chest X-Ray Gatekeeper: block selfies, color photos, documents & non-chest images
+        is_valid_cxr, invalid_reason, invalid_stage, cached_seg = _validate_chest_xray(img_rgb, raw_u8=raw_u8)
+        if not is_valid_cxr:
+            inv_report = _build_invalid_xray_html(invalid_reason, invalid_stage)
+            inv_panel = _build_invalid_panel_html(invalid_reason)
+            yield (
+                gr.update(visible=True, open=False),
+                gr.update(value=None, visible=False),
+                gr.update(value=inv_panel, visible=True),
+                inv_panel,
+                inv_report,
+                inv_panel,
+                gr.update(value=None, visible=False),
+                gr.update(value=inv_panel, visible=True),
+                gr.update(value=None, visible=False),
+                gr.update(value=inv_panel, visible=True),
+                *unlocked,
+            )
+            return
+
         img_uri = _pil_to_data_uri(img_rgb, max_side=280)
-        raw_np  = np.array(img_rgb.resize((224, 224))) / 255.0
+        raw_np  = raw_u8 / 255.0
         inp     = transform(img_rgb).unsqueeze(0).to(DEVICE)
         use_ens = (model_choice == "Weighted Ensemble")
 
@@ -1238,7 +1561,7 @@ def run_inference(image, model_choice=None, enable_cam=False):
             per  = {model_choice: avg}
             used = model_choice
             if enable_cam:
-                cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
+                cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np, precomputed_seg=cached_seg)
 
         pred = CLASS_NAMES[pred_c]
 
@@ -1853,7 +2176,7 @@ body, gradio-app, .gradio-container, .main {
 /* Strip Gradio wrapper padding/border around HEADER_HTML so Header matches card width 1:1 */
 .header-host,
 .header-host.block,
-.header-host > div:not(#pull-lamp-switch),
+.header-host > div:not(#pull-lamp-switch):not(.app-header),
 .header-host .html-container,
 .header-host .prose {
     padding: 0 !important;
@@ -1997,7 +2320,7 @@ input[role="combobox"] {
     align-items: center;
     column-gap: 0.72rem;
     row-gap: 0.12rem;
-    padding: 0.72rem 4.85rem 0.72rem 1.05rem;
+    padding: 0.72rem 5.15rem 0.72rem 1.05rem !important;
     background: linear-gradient(135deg, #ffffff 0%, #edf9f3 55%, #ffffff 100%);
     border: 1px solid var(--bdr);
     border-left: 4px solid #059669;
@@ -2510,6 +2833,145 @@ html.theme-dark .svg-preview-pill.ready-pill {
 }
 .ready-await-desc b {
     color: var(--wht) !important;
+}
+
+/* ── Invalid Non-X-Ray Warning Card & Compact Panel Notice ── */
+.invalid-xray-card {
+    text-align: center;
+    padding: 1.35rem 1rem 1.15rem !important;
+    border: 1.5px solid #fca5a5 !important;
+    border-radius: 12px !important;
+    background: linear-gradient(180deg, #fffafa 0%, var(--card) 55%) !important;
+}
+html.theme-dark .invalid-xray-card,
+gradio-app.theme-dark .invalid-xray-card {
+    border-color: #7f1d1d !important;
+    background: linear-gradient(180deg, #1f1114 0%, var(--card) 55%) !important;
+}
+.invalid-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.22rem 0.78rem;
+    border-radius: 999px;
+    background: #fef2f2;
+    color: #b91c1c !important;
+    border: 1px solid #fca5a5;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.67rem;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    margin-bottom: 0.75rem;
+}
+html.theme-dark .invalid-badge,
+gradio-app.theme-dark .invalid-badge {
+    background: #3b161a !important;
+    color: #fca5a5 !important;
+    border-color: #ef4444 !important;
+}
+.invalid-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: #dc2626;
+    display: inline-block;
+    box-shadow: 0 0 0 2.5px rgba(220, 38, 38, 0.25);
+}
+.invalid-icon-wrap {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 0.55rem;
+}
+.invalid-title {
+    font-family: 'AnthropicSerif', Georgia, serif !important;
+    font-size: 1.24rem;
+    font-weight: 700;
+    color: var(--wht) !important;
+    margin-bottom: 0.35rem;
+}
+.invalid-reason {
+    font-size: 0.88rem;
+    color: #b91c1c !important;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 10px;
+    padding: 0.55rem 0.85rem;
+    max-width: 560px;
+    margin: 0 auto 0.9rem;
+    line-height: 1.48;
+    font-weight: 600;
+}
+html.theme-dark .invalid-reason,
+gradio-app.theme-dark .invalid-reason {
+    color: #fecaca !important;
+    background: #2c1216 !important;
+    border-color: #7f1d1d !important;
+}
+.invalid-tips {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+    max-width: 580px;
+    margin: 0 auto 0.85rem;
+    text-align: left;
+}
+.invalid-tip-item {
+    background: var(--bg);
+    border: 1px solid var(--bdr);
+    border-radius: 10px;
+    padding: 0.55rem 0.68rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.14rem;
+}
+.invalid-tip-item strong {
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.72rem;
+    color: var(--acc-dark) !important;
+}
+.invalid-tip-item span {
+    font-size: 0.73rem;
+    color: var(--mut) !important;
+    line-height: 1.35;
+}
+@media (max-width: 640px) {
+    .invalid-tips {
+        grid-template-columns: 1fr !important;
+    }
+}
+.invalid-panel-notice {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    padding: 0.75rem 0.9rem;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px dashed #fca5a5;
+}
+html.theme-dark .invalid-panel-notice {
+    border-color: #7f1d1d;
+}
+.invalid-panel-pill {
+    padding: 0.14rem 0.52rem;
+    border-radius: 999px;
+    background: #fef2f2;
+    color: #b91c1c !important;
+    border: 1px solid #fca5a5;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.66rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+html.theme-dark .invalid-panel-pill {
+    background: #3b161a;
+    color: #fca5a5 !important;
+    border-color: #ef4444;
+}
+.invalid-panel-text {
+    font-size: 0.8rem;
+    color: var(--mut) !important;
+    line-height: 1.4;
 }
 
 /* Smooth highlight pulse when jumping to a technical section */
@@ -4219,15 +4681,12 @@ _SEG_DISCLAIMER_MD = (
 
 
 def _seg_for_image(raw_np):
-    """Run the pretrained lung segmentation model on one [0,1] HxWx3 array.
-    Returns segment_lungs()'s dict, or a failure dict when torchxrayvision is
-    not installed on this deployment. Never fabricates a mask."""
+    """Run (or reuse cached) pretrained PSPNet lung segmentation on one [0,1] HxWx3 array."""
     if not lung_seg.is_available():
         return {"success": False,
                 "error": "torchxrayvision is not installed on this deployment"}
     try:
-        return lung_seg.segment_lungs((raw_np * 255).astype(np.uint8),
-                                      working_shape=raw_np.shape[:2])
+        return _run_pspnet_full((raw_np * 255).astype(np.uint8), working_shape=raw_np.shape[:2])
     except Exception as e:
         return {"success": False, "error": f"{type(e).__name__}: {e}"}
 
@@ -4429,13 +4888,25 @@ def _toggle_gradcam(on, image, model_choice=None):
             )
             return
 
-        mdl = LOADED_MODELS[model_choice]
         img_rgb = image.convert("RGB")
-        raw_np = np.array(img_rgb.resize((224, 224))) / 255.0
+        raw_u8 = np.array(img_rgb.resize((224, 224)), dtype=np.uint8)
+        is_valid_cxr, invalid_reason, invalid_stage, cached_seg = _validate_chest_xray(img_rgb, raw_u8=raw_u8)
+        if not is_valid_cxr:
+            yield (
+                gr.update(visible=True, open=True),
+                gr.update(value=None, visible=False),
+                gr.update(value=_build_invalid_panel_html(invalid_reason), visible=True),
+                _build_invalid_xray_html(invalid_reason, invalid_stage),
+                *unlocked,
+            )
+            return
+
+        mdl = LOADED_MODELS[model_choice]
+        raw_np = raw_u8 / 255.0
         inp = transform(img_rgb).unsqueeze(0).to(DEVICE)
         pred_c, avg = predict_single(mdl, inp)
         pred, conf = CLASS_NAMES[pred_c], float(avg[pred_c])
-        cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
+        cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np, precomputed_seg=cached_seg)
         with _PLOT_LOCK:
             gf = _fig_gradcam(raw_np, cam_img, pred, conf, model_choice, activation, lung_mask)
         md = _build_md(pred, conf, avg, model_choice, activation, None)
@@ -4484,6 +4955,17 @@ def _run_cam_compare_and_open(image, model_choice=None):
     )
 
     try:
+        img_rgb = image.convert("RGB")
+        is_valid_cxr, invalid_reason, _, _ = _validate_chest_xray(img_rgb)
+        if not is_valid_cxr:
+            yield (
+                gr.update(value=None, visible=False),
+                gr.update(value=_build_invalid_panel_html(invalid_reason), visible=True),
+                gr.update(open=True),
+                *unlocked,
+            )
+            return
+
         with _PLOT_LOCK:
             fig = run_cam_compare(image, model_choice)
         yield (
@@ -4532,6 +5014,17 @@ def _run_seg_and_open(image):
     )
 
     try:
+        img_rgb = image.convert("RGB")
+        is_valid_cxr, invalid_reason, _, _ = _validate_chest_xray(img_rgb)
+        if not is_valid_cxr:
+            yield (
+                gr.update(value=None, visible=False),
+                gr.update(value=_build_invalid_panel_html(invalid_reason), visible=True),
+                gr.update(open=True),
+                *unlocked,
+            )
+            return
+
         with _PLOT_LOCK:
             fig = run_seg_panel(image)
         yield (
