@@ -20,7 +20,7 @@ Designed as a lightweight, production-ready deployment optimized for low-memory 
   - On-demand **Grad-CAM++** heatmap overlay with automated bounding-box localization and activation extent quantification (`Low` / `Medium` / `High`).
   - Side-by-side **Grad-CAM (baseline) vs. Grad-CAM++ (primary)** visual comparison panel.
 - **Anatomical Lung Segmentation:** Pretrained `torchxrayvision` (`chestx_det` PSPNet) pipeline generating original X-ray, green lung-boundary contour mask, and lung-ROI crop, with lung-region activation ratio tracking.
-- **Interactive Diagnostic Dashboard:** Clean Gradio interface featuring dark/light theme switching, responsive mobile layout, bar & donut distribution charts, score cards, radar plots, and structured HTML diagnostic reports.
+- **Dual-Mode User Experience (Simple & Technical):** Opens in a clean, patient-friendly diagnostic view that automatically predicts the condition and generates a clear report upon X-ray upload. Clicking **Technical Details (How It Works)** reveals on-demand Grad-CAM++ heatmaps, Grad-CAM comparison, lung segmentation, probability/radar charts, and model benchmark metrics — with full dark/light theme support and mobile responsiveness.
 - **Self-Bootstrapping Deployment:** Automatically installs CPU PyTorch and segmentation dependencies into a local `./pylibs` directory and streams model weights on startup to stay within strict container disk/memory limits.
 
 ---

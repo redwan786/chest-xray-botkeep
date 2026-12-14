@@ -402,10 +402,51 @@ def get_gradcam(model, key, inp, raw_np):
         return None, None, None
 
 
+_WELCOME_REPORT_HTML = """
+<div class="report-card empty-report">
+    <div class="empty-icon">🫁</div>
+    <div class="empty-title">Ready for Chest X-Ray Analysis</div>
+    <div class="empty-sub">
+        Upload a chest X-ray image on the left to automatically predict the condition
+        and generate your diagnostic report.
+    </div>
+    <div class="empty-hint">
+        Want to inspect heatmaps, lung segmentation, or model charts?
+        Click <b>🔬 Technical Details (How It Works)</b> on the left panel.
+    </div>
+</div>
+"""
+
+_CLASS_SUMMARY = {
+    "NORMAL": (
+        "No radiographic patterns associated with COVID-19, Pneumonia, or Tuberculosis "
+        "were detected by the AI model."
+    ),
+    "COVID-19": (
+        "Radiographic patterns consistent with COVID-19 were detected. "
+        "Please consult a qualified physician for clinical confirmation."
+    ),
+    "PNEUMONIA": (
+        "Radiographic patterns consistent with Pneumonia were detected. "
+        "Please consult a qualified physician for clinical confirmation."
+    ),
+    "TUBERCULOSIS": (
+        "Radiographic patterns consistent with Tuberculosis were detected. "
+        "Please consult a qualified physician for clinical confirmation."
+    ),
+}
+
+
 def run_inference(image, model_choice, enable_cam=False):
     if image is None:
-        return (_blank_fig("Upload a chest X-ray image to begin."), None,
-                "Upload a chest X-ray image to begin.", None)
+        return (
+            _blank_fig("Grad-CAM++ heatmap will appear here"),
+            _blank_fig("Class probability chart will appear here"),
+            _WELCOME_REPORT_HTML,
+            _blank_fig("Model breakdown will appear here"),
+            _blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"),
+            _blank_fig(_SEG_PLACEHOLDER),
+        )
 
     img_rgb = image.convert("RGB")
     raw_np  = np.array(img_rgb.resize((224,224))) / 255.0
@@ -416,7 +457,11 @@ def run_inference(image, model_choice, enable_cam=False):
 
     if model_choice == "no-model":
         msg = "No model is available yet. Train or restore the checkpoint files to enable inference."
-        return (_blank_fig(msg), None, msg, None)
+        return (
+            _blank_fig(msg), None, f'<div class="report-card">{msg}</div>', None,
+            _blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"),
+            _blank_fig(_SEG_PLACEHOLDER),
+        )
 
     if use_ens:
         all_w, per = [], {}
@@ -430,8 +475,12 @@ def run_inference(image, model_choice, enable_cam=False):
     else:
         mdl = LOADED_MODELS.get(model_choice)
         if mdl is None:
-            return (_blank_fig(f"{model_choice} not loaded."), None,
-                    f"{model_choice} not loaded.", None)
+            return (
+                _blank_fig(f"{model_choice} not loaded."), None,
+                f'<div class="report-card">{model_choice} not loaded.</div>', None,
+                _blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"),
+                _blank_fig(_SEG_PLACEHOLDER),
+            )
         pred_c, avg = predict_single(mdl, inp)
         conf = float(avg[pred_c])
         per  = {model_choice: avg}
@@ -452,7 +501,11 @@ def run_inference(image, model_choice, enable_cam=False):
     pf = _fig_prob(avg, used)
     bf = _fig_breakdown(per, single=(not use_ens))
     md = _build_md(pred, conf, avg, used, activation, per if use_ens else None)
-    return gf, pf, md, bf
+    return (
+        gf, pf, md, bf,
+        _blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"),
+        _blank_fig(_SEG_PLACEHOLDER),
+    )
 
 # ── FIGURE HELPERS ───────────────────────────────────────────
 BG   = "#0d1117"; CARD = "#161b22"; PANEL = "#21262d"
@@ -733,17 +786,35 @@ def _build_md(pred, conf, probs, model_name, activation=None, per_model=None):
             </div>
         </div>'''
 
+    conf_tier = (
+        "High confidence" if conf >= 0.85 else
+        ("Moderate confidence" if conf >= 0.60 else "Low confidence — review carefully")
+    )
+    summary_text = _CLASS_SUMMARY.get(pred, "")
+    act_box = (
+        f'<div class="metric-box"><span>Grad-CAM++ Activation Extent</span>'
+        f'<strong><i style="background:{act_color}"></i>{act_display}</strong></div>'
+        if activation is not None else ""
+    )
+
     return f'''
     <div class="report-card">
         <div class="report-title">
             <span class="status-dot" style="background:{CLASS_COLORS.get(pred, '#58a6ff')}"></span>
             Prediction: <strong>{esc(pred)}</strong>
         </div>
+        <div class="report-summary">{esc(summary_text)}</div>
 
         <div class="metric-grid">
-            <div class="metric-box"><span>Confidence</span><strong>{conf*100:.2f}%</strong></div>
-            <div class="metric-box"><span>Model</span><strong style="flex-direction:column;align-items:flex-start;gap:0.05rem;line-height:1.3;">{esc(_DISPLAY_NAME.get(model_name, model_name))}<small style="color:var(--mut);font-size:0.78rem;">Macro-F1: {score_display}</small></strong></div>
-            <div class="metric-box"><span>Grad-CAM++ Activation Extent</span><strong><i style="background:{act_color}"></i>{act_display}</strong></div>
+            <div class="metric-box">
+                <span>Confidence</span>
+                <strong>{conf*100:.2f}%<small style="color:var(--mut);font-size:0.78rem;">{esc(conf_tier)}</small></strong>
+            </div>
+            <div class="metric-box">
+                <span>Model</span>
+                <strong style="flex-direction:column;align-items:flex-start;gap:0.05rem;line-height:1.3;">{esc(_DISPLAY_NAME.get(model_name, model_name))}<small style="color:var(--mut);font-size:0.78rem;">Macro-F1: {score_display}</small></strong>
+            </div>
+            {act_box}
         </div>
 
         <div class="report-section">
@@ -757,9 +828,8 @@ def _build_md(pred, conf, probs, model_name, activation=None, per_model=None):
 
         <div class="report-note">
             AI-assisted research output only — not a certified medical device and not an
-            autonomous diagnosis. Activation extent reflects model attention (Grad-CAM++),
-            not a measured clinical infection area; no lesion or lung-segmentation ground
-            truth exists for this model yet. Always requires radiologist/physician review.
+            autonomous diagnosis. Always consult a qualified radiologist or physician for
+            medical evaluation.
         </div>
     </div>
     '''
@@ -1033,7 +1103,47 @@ html.theme-light .t-a{background:#dafbe1;color:#116329;border-color:#22c55e;}
 .report-table { width:100%; border-collapse:collapse; overflow:hidden; border-radius:12px; }
 .report-table th, .report-table td { padding:0.65rem 0.8rem; border:1px solid var(--bdr); color:var(--wht); }
 .report-table th { background:var(--panel); color:var(--acc); text-align:left; }
-.report-note { margin-top:1.4rem; padding-top:1rem; border-top:1px solid var(--bdr); color:var(--mut); font-style:italic; }
+.report-note { margin-top:1.4rem; padding-top:1rem; border-top:1px solid var(--bdr); color:var(--mut); font-style:italic; font-size:0.86rem; line-height:1.55; }
+.report-summary {
+    color: var(--wht); opacity: 0.9; font-size: 0.94rem; line-height: 1.55;
+    margin: -0.35rem 0 1.15rem; padding: 0.7rem 0.9rem;
+    background: var(--card); border: 1px solid var(--bdr); border-radius: 10px;
+}
+.empty-report {
+    text-align: center; padding: 2.4rem 1.4rem !important;
+}
+.empty-icon { font-size: 2.6rem; margin-bottom: 0.6rem; opacity: 0.85; }
+.empty-title { font-size: 1.25rem; font-weight: 700; color: var(--wht); margin-bottom: 0.45rem; }
+.empty-sub { color: var(--mut); font-size: 0.94rem; max-width: 480px; margin: 0 auto 1rem; line-height: 1.55; }
+.empty-hint {
+    display: inline-block; color: var(--mut); font-size: 0.82rem;
+    background: var(--card); border: 1px solid var(--bdr); border-radius: 10px;
+    padding: 0.55rem 0.95rem; line-height: 1.5;
+}
+.details-toggle-btn button,
+button.details-toggle-btn {
+    border: 1px solid var(--acc) !important;
+    color: var(--acc) !important;
+    background: transparent !important;
+    font-weight: 600 !important;
+}
+.details-toggle-btn button:hover,
+button.details-toggle-btn:hover {
+    background: rgba(88, 166, 255, 0.12) !important;
+}
+.tech-controls-box {
+    margin-top: 0.45rem !important;
+    padding-top: 0.75rem !important;
+    border-top: 1px solid var(--bdr) !important;
+}
+.tech-banner {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--acc);
+    margin: 0.25rem 0 0.35rem;
+}
 
 /* Selected model status panel */
 .model-status {
@@ -1897,158 +2007,202 @@ def run_seg_panel(image):
     return _fig_seg(raw_np, seg)
 
 
+def _toggle_details(is_open):
+    new_state = not is_open
+    label = "✕  Hide Technical Details" if new_state else "🔬  Technical Details (How It Works)"
+    return (
+        new_state,
+        gr.update(value=label),
+        gr.update(visible=new_state),
+        gr.update(visible=new_state),
+        gr.update(visible=new_state),
+    )
+
+
+def _toggle_gradcam(on, image, model_choice):
+    if not on:
+        return gr.update(visible=False), gr.update(), gr.update()
+    if image is None:
+        return (
+            gr.update(visible=True),
+            _blank_fig("Upload a chest X-ray image to generate Grad-CAM++ heatmap."),
+            gr.update(),
+        )
+    if model_choice == "Weighted Ensemble" or model_choice not in LOADED_MODELS:
+        return (
+            gr.update(visible=True),
+            _blank_fig("Grad-CAM++ needs a SINGLE model — not the Ensemble.\nPick a single model to see a heatmap."),
+            gr.update(),
+        )
+    mdl = LOADED_MODELS[model_choice]
+    img_rgb = image.convert("RGB")
+    raw_np = np.array(img_rgb.resize((224, 224))) / 255.0
+    inp = transform(img_rgb).unsqueeze(0).to(DEVICE)
+    pred_c, avg = predict_single(mdl, inp)
+    pred, conf = CLASS_NAMES[pred_c], float(avg[pred_c])
+    cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
+    gf = _fig_gradcam(raw_np, cam_img, pred, conf, model_choice, activation, lung_mask)
+    md = _build_md(pred, conf, avg, model_choice, activation, None)
+    return gr.update(visible=True), gf, md
+
+
+def _run_cam_compare_and_open(image, model_choice):
+    return run_cam_compare(image, model_choice), gr.update(open=True)
+
+
+def _run_seg_and_open(image):
+    return run_seg_panel(image), gr.update(open=True)
+
+
 with gr.Blocks(title="Chest X-Ray Detection") as demo:
 
     gr.HTML(HEADER_HTML)
 
     demo.load(fn=None, inputs=None, outputs=None, js=INIT_JS)
 
+    tech_open = gr.State(False)
+
     with gr.Row(equal_height=False):
 
-        # ── LEFT ────────────────────────────────────────────────
+        # ── LEFT (Simple Normal-User Controls + On-Demand Technical Details) ──
         with gr.Column(scale=1, min_width=0, elem_classes=["left-panel"]):
-            image_input = gr.Image(type="pil", label="Upload Chest X-Ray", height=260)
-            gr.HTML(MODEL_LABEL_HTML)
-            _single_model_mode = len(MODEL_CHOICES) <= 1
-            if not _single_model_mode:
-                model_status = gr.HTML(model_status_html(_DEFAULT_MODEL_CHOICE))
-            model_select = gr.Dropdown(
-                choices=MODEL_CHOICES,
-                value=_DEFAULT_MODEL_CHOICE,
-                show_label=False,
-                allow_custom_value=False,
-                filterable=False,
-                interactive=not _single_model_mode,
-                elem_classes=["locked-dropdown"] if _single_model_mode else [],
-            )
-            if not _single_model_mode:
-                model_select.change(
-                    fn=model_status_html,
-                    inputs=model_select,
-                    outputs=model_status,
-                )
+            image_input = gr.Image(type="pil", label="Upload Chest X-Ray", height=280)
             run_btn = gr.Button("🔍  Analyze X-Ray", variant="primary", size="lg")
+            details_btn = gr.Button(
+                "🔬  Technical Details (How It Works)",
+                size="sm",
+                elem_classes=["details-toggle-btn"],
+            )
 
-            with gr.Row():
-                cmp_btn = gr.Button("🔬  Grad-CAM vs ++", size="sm")
-                if _SEG_LINK_ON:
-                    seg_btn = gr.Button("🫁  Lung Segmentation ↗", size="sm", link=SEG_SERVER_URL, link_target="_blank")
-                else:
-                    seg_btn = gr.Button("🫁  Lung Segmentation", size="sm")
-            if _MAIN_LINK_ON:
-                gr.Button("🧠 All 7 models (with ViT) ↗", size="sm", link=MAIN_SERVER_URL, link_target="_blank")
+            _single_model_mode = len(MODEL_CHOICES) <= 1
 
-            if _single_model_mode:
+            # Hidden by default — revealed when the user clicks "Technical Details"
+            with gr.Column(visible=False, elem_classes=["tech-controls-box"]) as tech_controls:
+                gr.HTML(MODEL_LABEL_HTML)
+                if not _single_model_mode:
+                    model_status = gr.HTML(model_status_html(_DEFAULT_MODEL_CHOICE))
+                model_select = gr.Dropdown(
+                    choices=MODEL_CHOICES,
+                    value=_DEFAULT_MODEL_CHOICE,
+                    show_label=False,
+                    allow_custom_value=False,
+                    filterable=False,
+                    interactive=not _single_model_mode,
+                    elem_classes=["locked-dropdown"] if _single_model_mode else [],
+                )
+                if not _single_model_mode:
+                    model_select.change(
+                        fn=model_status_html,
+                        inputs=model_select,
+                        outputs=model_status,
+                    )
+
                 enable_cam = gr.Checkbox(
                     label="🔥 Show Grad-CAM++ heatmap (XAI)",
                     value=False,
                 )
-            else:
-                with gr.Accordion("⚙  More Options", open=False):
-                    enable_cam = gr.Checkbox(
-                        label="🔥 Show Grad-CAM++ heatmap (XAI)",
-                        value=False,
-                    )
-                    seg_note = ("The green contour is a pretrained lung segmentation model's "
-                                "predicted boundary (inference-only, no ground truth for this data)."
-                                if lung_seg.is_available() else
-                                ("Lung segmentation runs on a separate server - open it from the "
-                                 "**Lung Segmentation** panel." if _SEG_LINK_ON else
-                                 "Lung-boundary overlay is unavailable on this deployment "
-                                 "(`torchxrayvision` not installed)."))
-                    gr.Markdown(
-                        "💡 Grad-CAM++ works on a **single model only** — not the Ensemble.\n\n"
-                        "CNN-family models (ResNet50/DenseNet121/EfficientNet/ConvNeXt) tend to "
-                        "localize more sharply than transformer models (ViT/Swin).\n\n"
-                        f"🫁 {seg_note}"
-                    )
 
-                gr.Markdown("""
-**How to use**
-1. Upload a chest X-ray image
-2. Select model (★ Ensemble = best)
-3. Click **Analyze X-Ray**
-4. View results below
+                with gr.Row():
+                    cmp_btn = gr.Button("🔬  Grad-CAM vs ++", size="sm")
+                    if _SEG_LINK_ON:
+                        seg_btn = gr.Button("🫁  Lung Segmentation ↗", size="sm", link=SEG_SERVER_URL, link_target="_blank")
+                    else:
+                        seg_btn = gr.Button("🫁  Lung Segmentation", size="sm")
+                if _MAIN_LINK_ON:
+                    gr.Button("🧠 All 7 models (with ViT) ↗", size="sm", link=MAIN_SERVER_URL, link_target="_blank")
 
-> ⏳ First run ~30s (model loading).
-> 🔥 Heatmap is **off by default** — turn it on in **⚙ More Options** (single model only).
-> 🔬 **Grad-CAM vs ++** and 🫁 **Lung Segmentation** are separate buttons — no need to Analyze first.
-                """)
-
-        # ── RIGHT / RESULTS ─────────────────────────────────────
+        # ── RIGHT (Primary Report First; Technical Panels Hidden Until Requested) ──
         with gr.Column(scale=2, min_width=0, elem_classes=["results-column"]):
-            with gr.Accordion("🔥 Grad-CAM++ XAI", open=True, visible=False, elem_classes=["result-section"]) as gradcam_section:
-                gradcam_out = gr.Plot(value=_blank_fig("Grad-CAM++ heatmap will appear here"), show_label=False)
+            with gr.Accordion("📋 Diagnostic Report", open=True, elem_classes=["result-section"]):
+                result_out = gr.HTML(_WELCOME_REPORT_HTML)
 
-            with gr.Accordion("🔬 Grad-CAM vs Grad-CAM++", open=False, elem_classes=["result-section"]):
-                cmp_out = gr.Plot(value=_blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"), show_label=False)
+            with gr.Column(visible=False) as tech_results:
+                gr.HTML('<div class="tech-banner">🔬 Technical Analysis &amp; Explainability (XAI)</div>')
 
-            with gr.Accordion("🫁 Lung Segmentation  (original → mask → ROI)", open=SEG_SERVER or _SEG_LINK_ON, elem_classes=["result-section"]):
-                seg_out = gr.Plot(value=_blank_fig(_SEG_PLACEHOLDER), show_label=False)
-                if _SEG_LINK_HTML:
-                    gr.HTML(_SEG_LINK_HTML)
-                gr.Markdown(_SEG_DISCLAIMER_MD)
-                if _MAIN_LINK_HTML:
-                    gr.HTML(_MAIN_LINK_HTML)
+                with gr.Accordion("🔥 Grad-CAM++ XAI", open=True, visible=False, elem_classes=["result-section"]) as gradcam_section:
+                    gradcam_out = gr.Plot(value=_blank_fig("Grad-CAM++ heatmap will appear here"), show_label=False)
 
-            with gr.Accordion("📊 Probabilities", open=True, elem_classes=["result-section"]):
-                prob_out = gr.Plot(value=_blank_fig("Class probability chart will appear here"), show_label=False)
+                with gr.Accordion("🔬 Grad-CAM vs Grad-CAM++", open=False, elem_classes=["result-section"]) as cmp_section:
+                    cmp_out = gr.Plot(value=_blank_fig("Click  Grad-CAM vs ++  to build the comparison panel"), show_label=False)
 
-            with gr.Accordion("🤝 Model Breakdown", open=True, elem_classes=["result-section"]):
-                breakdown_out = gr.Plot(value=_blank_fig("Model breakdown will appear here"), show_label=False)
+                with gr.Accordion("🫁 Lung Segmentation  (original → mask → ROI)", open=False, elem_classes=["result-section"]) as seg_section:
+                    seg_out = gr.Plot(value=_blank_fig(_SEG_PLACEHOLDER), show_label=False)
+                    if _SEG_LINK_HTML:
+                        gr.HTML(_SEG_LINK_HTML)
+                    gr.Markdown(_SEG_DISCLAIMER_MD)
+                    if _MAIN_LINK_HTML:
+                        gr.HTML(_MAIN_LINK_HTML)
 
-            with gr.Accordion("📋 Report", open=True, elem_classes=["result-section"]):
-                result_out = gr.HTML(
-                    "<div class=\"report-card\">Upload an image and click <b>Analyze X-Ray</b>.</div>"
-                )
+                with gr.Accordion("📊 Probabilities", open=True, elem_classes=["result-section"]):
+                    prob_out = gr.Plot(value=_blank_fig("Class probability chart will appear here"), show_label=False)
 
-    with gr.Accordion("📈 Model Performance Metrics", open=False):
-        gr.HTML(METRICS_HTML)
-        _loaded_names = " · ".join(_DISPLAY_NAME.get(k, k) for k in LOADED_MODELS) or "none loaded"
-        if len(LOADED_MODELS) == 1:
-            gr.Markdown(f"""
+                with gr.Accordion("🤝 Model Breakdown", open=True, elem_classes=["result-section"]):
+                    breakdown_out = gr.Plot(value=_blank_fig("Model breakdown will appear here"), show_label=False)
+
+    with gr.Column(visible=False) as tech_metrics:
+        with gr.Accordion("📈 Model Performance Metrics", open=False):
+            gr.HTML(METRICS_HTML)
+            _loaded_names = " · ".join(_DISPLAY_NAME.get(k, k) for k in LOADED_MODELS) or "none loaded"
+            if len(LOADED_MODELS) == 1:
+                gr.Markdown(f"""
 > **Active model** — {_loaded_names}
 > **Primary metric** — Macro-F1 (not accuracy) — see chest_xray_detection.py
 > **Evaluation** — 95% bootstrap CI, n=1000
 > ⚠️ *AI-assisted research output only — not a certified medical device.*
-            """)
-        else:
-            _excl_note = ("\n> **Not loaded on this server** — "
-                          + ", ".join(_DISPLAY_NAME.get(k, k) for k in MODEL_REGISTRY if _is_excluded(k))
-                          + " (memory limit). The table above shows the full-study results."
-                          ) if _EXCLUDED else ""
-            gr.Markdown(f"""
+                """)
+            else:
+                _excl_note = ("\n> **Not loaded on this server** — "
+                              + ", ".join(_DISPLAY_NAME.get(k, k) for k in MODEL_REGISTRY if _is_excluded(k))
+                              + " (memory limit). The table above shows the full-study results."
+                              ) if _EXCLUDED else ""
+                gr.Markdown(f"""
 > **Models loaded** — {_loaded_names}{_excl_note}
 > **Primary metric** — Macro-F1 (not accuracy) — see chest_xray_detection.py
 > **Ensemble** — Weighted average (validation-set weights only, no test leakage)
 > **Evaluation** — 95% bootstrap CI, n=1000
 > ⚠️ *AI-assisted research output only — not a certified medical device.*
-            """)
+                """)
 
-    # Grad-CAM toggle OFF → পুরো Grad-CAM XAI প্যানেল লুকাও; ON → দেখাও
-    enable_cam.change(
-        fn=lambda on: gr.update(visible=on),
-        inputs=enable_cam,
-        outputs=gradcam_section,
+    # ── EVENT WIRING ────────────────────────────────────────────
+    # Toggle Technical Details on/off
+    details_btn.click(
+        fn=_toggle_details,
+        inputs=[tech_open],
+        outputs=[tech_open, details_btn, tech_controls, tech_results, tech_metrics],
     )
 
+    # Auto-predict on image upload/change for seamless normal-user flow
+    image_input.change(
+        fn=run_inference,
+        inputs=[image_input, model_select, enable_cam],
+        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out],
+    )
+
+    # Also support explicit Analyze X-Ray click
     run_btn.click(
         fn=run_inference,
         inputs=[image_input, model_select, enable_cam],
-        outputs=[gradcam_out, prob_out, result_out, breakdown_out],
+        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out],
+    )
+
+    # Grad-CAM++ toggle: immediately show & compute if an image is already loaded
+    enable_cam.change(
+        fn=_toggle_gradcam,
+        inputs=[enable_cam, image_input, model_select],
+        outputs=[gradcam_section, gradcam_out, result_out],
     )
 
     cmp_btn.click(
-        fn=run_cam_compare,
+        fn=_run_cam_compare_and_open,
         inputs=[image_input, model_select],
-        outputs=[cmp_out],
+        outputs=[cmp_out, cmp_section],
     )
 
     if not _SEG_LINK_ON:   # on the main server the button is a plain link
         seg_btn.click(
-            fn=run_seg_panel,
+            fn=_run_seg_and_open,
             inputs=[image_input],
-            outputs=[seg_out],
+            outputs=[seg_out, seg_section],
         )
 
 if __name__ == "__main__":
