@@ -2272,6 +2272,27 @@ gradio-app,
     max-width: 100% !important;
     height: auto !important;
 }
+.gradio-container .xray-upload-box [data-testid="image"],
+.gradio-container .xray-upload-box .image-container,
+.gradio-container .xray-upload-box .image-frame,
+.gradio-container .xray-upload-box .wrap {
+    height: 100% !important;
+    max-height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+}
+.gradio-container .xray-upload-box img {
+    max-width: 100% !important;
+    max-height: calc(100% - 28px) !important;
+    width: auto !important;
+    height: auto !important;
+    object-fit: contain !important;
+    margin: auto !important;
+    display: block !important;
+}
 .gr-plot,
 .plot-container {
     overflow-x: auto !important;
@@ -2306,31 +2327,46 @@ button, .gr-button {
     .main-layout-row {
         display: grid !important;
         grid-template-columns: minmax(330px, 35%) minmax(0, 1fr) !important;
-        align-items: stretch !important;
+        align-items: start !important;
         gap: 0.85rem !important;
     }
-    .main-layout-row > .left-panel,
+    .main-layout-row > .left-panel {
+        display: flex !important;
+        flex-direction: column !important;
+        height: auto !important;
+        min-height: 0 !important;
+        align-self: start !important;
+        gap: 0.58rem !important;
+    }
     .main-layout-row > .results-column {
+        display: flex !important;
+        flex-direction: column !important;
         min-height: calc(100vh - 108px) !important;
-        display: flex !important;
-        flex-direction: column !important;
     }
+    /* Simple mode: upload box + Analyze + Technical Details all fit cleanly above the fold */
     .left-panel .xray-upload-box {
-        flex: 1 1 auto !important;
-        min-height: 270px !important;
+        flex: 0 0 auto !important;
+        height: 330px !important;
+        min-height: 330px !important;
+        max-height: 330px !important;
         display: flex !important;
         flex-direction: column !important;
     }
-    .left-panel .xray-upload-box [data-testid="image"],
-    .left-panel .xray-upload-box .image-container {
-        flex: 1 1 auto !important;
-        height: 100% !important;
+    /* Technical Details open: compact upload box so ALL technical controls fit with zero gap */
+    html.tech-open .left-panel .xray-upload-box {
+        height: 195px !important;
+        min-height: 195px !important;
+        max-height: 195px !important;
     }
     .results-column > .result-section:first-child {
         flex: 1 1 auto !important;
         display: flex !important;
         flex-direction: column !important;
         margin-bottom: 0 !important;
+    }
+    html.tech-open .results-column > .result-section:first-child {
+        flex: 0 0 auto !important;
+        margin-bottom: 0.55rem !important;
     }
     .empty-report {
         padding: 1.05rem 1.15rem 1rem !important;
@@ -2372,19 +2408,6 @@ button, .gr-button {
         font-size: 0.82rem !important;
         padding: 0.5rem 1rem !important;
         align-self: center !important;
-    }
-    html.tech-open .main-layout-row {
-        align-items: flex-start !important;
-    }
-    html.tech-open .main-layout-row > .left-panel {
-        min-height: auto !important;
-        position: sticky !important;
-        top: 0.65rem !important;
-    }
-    html.tech-open .left-panel .xray-upload-box {
-        flex: 0 0 auto !important;
-        min-height: 215px !important;
-        max-height: 230px !important;
     }
 }
 
