@@ -1743,43 +1743,50 @@ html.theme-dark .result-section, gradio-app.theme-dark .result-section {
     border-color:#1f4339 !important;
 }
 
-/* ══════════════════════
-   FULL-WIDTH CONSISTENCY — all blocks equal width on mobile
-   ══════════════════════ */
+/* ══════════════════════════════════════════════
+   RESPONSIVE LAYOUT & MOBILE-FIRST POLISH
+   ══════════════════════════════════════════════ */
 *, *::before, *::after {
     box-sizing: border-box !important;
 }
-gradio-app,
-gradio-app > div,
-.gradio-container,
-.gradio-container > *,
-.main,
-.contain,
-.wrap {
-    max-width: 100% !important;
-    width: 100% !important;
-    overflow-x: hidden !important;
-}
-.block, .form, .gr-block,
-.gr-box, .gr-panel {
-    width: 100% !important;
-    max-width: 100% !important;
-    margin-left: 0 !important;
-    margin-right: 0 !important;
-}
-
-/* ══════════════════════
-   MOBILE RESPONSIVE — COMPLETE
-   ══════════════════════ */
 html, body {
-    max-width: 100vw !important;
-    overflow-x: hidden !important;
+    max-width: 100% !important;
+    overflow-x: clip !important;
+    -webkit-text-size-adjust: 100% !important;
+}
+gradio-app,
+.gradio-container,
+.main,
+.contain {
+    max-width: 100% !important;
+    width: 100% !important;
 }
 .gradio-container {
-    max-width: 100vw !important;
-    overflow-x: hidden !important;
-    box-sizing: border-box !important;
+    overflow-x: clip !important;
+    padding-left: max(0.9rem, env(safe-area-inset-left)) !important;
+    padding-right: max(0.9rem, env(safe-area-inset-right)) !important;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom)) !important;
 }
+
+/* Main 2-column layout row */
+.main-layout-row {
+    gap: 0.85rem !important;
+    align-items: flex-start !important;
+}
+
+/* Tool buttons row: always clean 2-column grid on desktop & normal mobile */
+.tool-btn-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.5rem !important;
+}
+.tool-btn-row > * {
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+}
+
+/* Keep plots & media strictly within container bounds */
 .gr-plot,
 .plot-container,
 .gradio-container canvas,
@@ -1791,7 +1798,9 @@ html, body {
 .gr-plot,
 .plot-container {
     overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
 }
+
 button, .gr-button {
     min-height: 40px !important;
     touch-action: manipulation !important;
@@ -1810,77 +1819,259 @@ button, .gr-button {
     flex: 0 0 auto !important;
 }
 
-/* ── Tablet (≤960px) ── */
+/* ── Tablet & Narrow Desktop (≤960px) ── */
 @media (max-width: 960px) {
-    .gradio-container { padding: 0.6rem !important; }
-    .gradio-container .gradio-row,
-    .gradio-container [class*="row"] {
-        flex-direction: column !important;
-        flex-wrap: wrap !important;
-        align-items: stretch !important;
+    .gradio-container {
+        padding: 0.55rem max(0.55rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(0.55rem, env(safe-area-inset-left)) !important;
     }
-    .gradio-container .gradio-row > *,
-    .gradio-container [class*="row"] > * {
+
+    /* Stack ONLY the main two-column layout — never inner flex/grid rows */
+    .main-layout-row {
+        flex-direction: column !important;
+        flex-wrap: nowrap !important;
+        align-items: stretch !important;
+        gap: 0.7rem !important;
+    }
+    .main-layout-row > .left-panel,
+    .main-layout-row > .results-column,
+    .main-layout-row > div {
         width: 100% !important;
         max-width: 100% !important;
-        flex: 0 0 100% !important;
+        flex: 0 0 auto !important;
         min-width: 0 !important;
     }
+
+    /* Compact 2-row app header with theme toggle pinned cleanly at top-right */
     .app-header {
         flex-direction: column !important;
-        text-align: center !important;
-        padding: 0.9rem 0.75rem !important;
-        gap: 0.55rem !important;
+        align-items: stretch !important;
+        padding: 0.75rem 0.85rem !important;
+        gap: 0.5rem !important;
+        margin-bottom: 0.6rem !important;
+        border-radius: 12px !important;
     }
-    .header-left { flex-direction: column !important; gap: 0.35rem !important; }
-    .header-text { text-align: center !important; }
-    .header-right { flex-direction: column !important; gap: 0.45rem !important; }
+    .header-left {
+        flex-direction: row !important;
+        align-items: center !important;
+        gap: 0.6rem !important;
+        padding-right: 5.4rem !important;
+    }
+    .header-text {
+        text-align: left !important;
+    }
+    .header-right {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        width: 100% !important;
+    }
+    #theme-toggle {
+        position: absolute !important;
+        top: 0.65rem !important;
+        right: 0.65rem !important;
+        padding: 0.28rem 0.6rem !important;
+        font-size: 0.68rem !important;
+        min-height: 32px !important;
+    }
     .med-emblem { width: 34px !important; height: 34px !important; }
-    .app-title { font-size: clamp(1.18rem, 5vw, 1.55rem) !important; }
-    .app-sub { font-size: clamp(0.54rem, 2.2vw, 0.68rem) !important; letter-spacing: 1.3px !important; }
-    .tag-row { justify-content: center !important; }
-    .tag { font-size: 0.58rem !important; padding: 0.16rem 0.48rem !important; }
+    .app-title { font-size: clamp(1.12rem, 4.4vw, 1.42rem) !important; }
+    .app-sub {
+        font-size: clamp(0.56rem, 2vw, 0.66rem) !important;
+        letter-spacing: 1.1px !important;
+        flex-wrap: wrap !important;
+    }
+    .ecg-inline { width: 28px !important; height: 10px !important; }
+    .tag-row {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: wrap !important;
+        justify-content: flex-start !important;
+        gap: 0.32rem !important;
+    }
+    .tag { font-size: 0.6rem !important; padding: 0.16rem 0.52rem !important; }
 
-    .results-column { width: 100% !important; gap: 0.8rem !important; }
-    .result-section { width: 100% !important; margin: 0 0 0.65rem !important; }
+    /* Left panel & controls */
+    .left-panel {
+        padding: 0.7rem !important;
+        gap: 0.55rem !important;
+        border-radius: 12px !important;
+    }
+    .xray-upload-box {
+        min-height: 175px !important;
+    }
+    .primary-run-btn, .primary-run-btn button,
+    .details-toggle-btn, .details-toggle-btn button,
+    .tool-btn, .tool-btn button {
+        min-height: 44px !important;
+    }
+    .xai-toggle-box {
+        min-height: 44px !important;
+        display: flex !important;
+        align-items: center !important;
+    }
+
+    /* Results & accordions */
+    .results-column { width: 100% !important; gap: 0.65rem !important; }
+    .result-section { width: 100% !important; margin: 0 0 0.55rem !important; border-radius: 12px !important; }
+    .result-section > div:first-child,
+    .result-section summary,
+    .result-section .label-wrap {
+        min-height: 42px !important;
+    }
     .result-section .gr-plot,
-    .result-section .plot-container { min-height: 200px !important; }
+    .result-section .plot-container {
+        min-height: 0 !important;
+    }
 
-    .report-card { padding: 0.75rem !important; font-size: 0.85rem !important; }
-    .report-title { font-size: 1.15rem !important; }
-    .metric-grid { grid-template-columns: 1fr 1fr !important; gap: 0.5rem !important; }
-    .metric-box { padding: 0.6rem 0.7rem !important; }
+    /* Report card */
+    .report-card { padding: 0.65rem 0.25rem !important; font-size: 0.86rem !important; }
+    .report-title { font-size: 1.18rem !important; margin-bottom: 0.7rem !important; }
+    .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 0.5rem !important; }
+    .metric-grid > .metric-box:nth-child(3) { grid-column: 1 / -1 !important; }
+    .metric-box { padding: 0.6rem 0.72rem !important; }
     .metric-box strong { font-size: 0.88rem !important; }
     .prob-row {
-        grid-template-columns: 110px 1fr 65px !important;
-        gap: 0.45rem !important;
-        padding: 0.5rem !important;
+        grid-template-columns: 120px 1fr 68px !important;
+        gap: 0.5rem !important;
+        padding: 0.52rem 0.65rem !important;
     }
-    .prob-name { font-size: 0.75rem !important; }
-    .mtable { min-width: 520px !important; font-size: 0.68rem !important; }
-    .mtable th, .mtable td { padding: 0.32rem 0.5rem !important; }
+    .prob-name { font-size: 0.76rem !important; }
+
+    /* 2-column metrics table fits natively on mobile — no forced horizontal scroll */
+    .mtable {
+        width: 100% !important;
+        min-width: 0 !important;
+        font-size: 0.76rem !important;
+    }
+    .mtable th, .mtable td { padding: 0.42rem 0.6rem !important; }
+
+    .thesis-gallery {
+        max-width: 100% !important;
+        gap: 0.55rem !important;
+    }
     .gr-dropdown, .gr-dropdown * { font-size: 0.9rem !important; }
     .gradio-container .prose,
     .gradio-container .markdown { font-size: 0.86rem !important; }
 }
 
-/* ── Mobile (≤580px) ── */
+/* ── Mobile Portrait (≤580px) ── */
 @media (max-width: 580px) {
-    .gradio-container { padding: 0.45rem !important; }
-    .app-title { font-size: clamp(1.15rem, 6.2vw, 1.45rem) !important; }
-    .app-sub { letter-spacing: 1px !important; }
-    .thesis-gallery { grid-template-columns: 1fr !important; max-width: 260px !important; }
-    .thesis-media { max-height: 200px !important; }
-    .prob-row { grid-template-columns: 1fr !important; gap: 0.3rem !important; }
-    .prob-value { text-align: left !important; }
-    .prob-track { height: 12px !important; }
-    .metric-grid { grid-template-columns: 1fr !important; }
-    .report-title { font-size: 1rem !important; }
-    .status-dot { width: 16px !important; height: 16px !important; }
-    .result-section .gr-plot,
-    .result-section .plot-container { min-height: 175px !important; }
+    .gradio-container {
+        padding: 0.45rem max(0.45rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(0.45rem, env(safe-area-inset-left)) !important;
+    }
+
+    /* Ultra-clean compact header */
+    .app-header {
+        padding: 0.65rem 0.7rem !important;
+        gap: 0.42rem !important;
+    }
+    .header-left {
+        gap: 0.5rem !important;
+        padding-right: 4.9rem !important;
+    }
+    .med-emblem { width: 30px !important; height: 30px !important; }
+    .app-title { font-size: clamp(1rem, 4.7vw, 1.24rem) !important; line-height: 1.18 !important; }
+    .app-sub { font-size: 0.56rem !important; letter-spacing: 0.8px !important; }
+    .ecg-inline { display: none !important; }
+    #theme-toggle {
+        top: 0.55rem !important;
+        right: 0.55rem !important;
+        padding: 0.24rem 0.5rem !important;
+        font-size: 0.64rem !important;
+        min-height: 30px !important;
+    }
+    .tag { font-size: 0.56rem !important; padding: 0.14rem 0.46rem !important; }
+
+    /* Compact upload area so Upload + Analyze + Details stay above the fold */
+    .left-panel { padding: 0.6rem !important; gap: 0.5rem !important; }
+    .xray-upload-box { min-height: 165px !important; }
+    .primary-run-btn, .primary-run-btn button { font-size: 0.9rem !important; }
+    .details-toggle-btn, .details-toggle-btn button { font-size: 0.8rem !important; }
+    .tool-btn, .tool-btn button {
+        font-size: 0.75rem !important;
+        padding: 0.35rem 0.4rem !important;
+        white-space: nowrap !important;
+    }
+    .xai-toggle-box label { font-size: 0.79rem !important; }
+
+    /* Swipeable horizontal snap carousel for 3 thesis preview cards (no tall vertical stack) */
+    .empty-report { padding: 0.5rem 0.2rem 0.45rem !important; }
+    .empty-badge { font-size: 0.62rem !important; padding: 0.18rem 0.62rem !important; }
+    .empty-title { font-size: 1.08rem !important; }
+    .empty-sub { font-size: 0.79rem !important; margin-bottom: 0.6rem !important; }
+    .thesis-gallery {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        scroll-snap-type: x mandatory !important;
+        -webkit-overflow-scrolling: touch !important;
+        gap: 0.55rem !important;
+        padding: 0.1rem 0.1rem 0.4rem !important;
+        margin: 0 0 0.6rem !important;
+        max-width: 100% !important;
+        scrollbar-width: thin !important;
+    }
+    .thesis-card {
+        flex: 0 0 64% !important;
+        min-width: 155px !important;
+        max-width: 210px !important;
+        scroll-snap-align: start !important;
+        padding: 0.45rem !important;
+    }
+    .thesis-media {
+        max-height: 145px !important;
+        margin-bottom: 0.35rem !important;
+    }
+    .thesis-card-title { font-size: 0.78rem !important; }
+    .thesis-card-desc { font-size: 0.69rem !important; }
+    .empty-hint {
+        display: block !important;
+        font-size: 0.73rem !important;
+        padding: 0.45rem 0.65rem !important;
+    }
+
+    /* Native-app style 2-line probability rows: Name (left) + % (right) over full-width bar */
+    .prob-row {
+        grid-template-columns: 1fr auto !important;
+        grid-template-areas:
+            "name val"
+            "bar  bar" !important;
+        gap: 0.32rem 0.5rem !important;
+        padding: 0.55rem 0.68rem !important;
+    }
+    .prob-name  { grid-area: name !important; font-size: 0.76rem !important; }
+    .prob-value { grid-area: val !important; text-align: right !important; font-size: 0.84rem !important; }
+    .prob-track { grid-area: bar !important; height: 10px !important; width: 100% !important; }
+
+    /* Report typography & compact spacing */
+    .report-title { font-size: 1.05rem !important; gap: 0.5rem !important; }
+    .status-dot { width: 15px !important; height: 15px !important; }
+    .report-summary { font-size: 0.82rem !important; padding: 0.55rem 0.72rem !important; margin-bottom: 0.75rem !important; }
+    .metric-box span { font-size: 0.68rem !important; }
+    .metric-box strong { font-size: 0.86rem !important; }
+    .metric-box strong small { font-size: 0.7rem !important; }
+    .report-note { font-size: 0.76rem !important; padding: 0.6rem 0.75rem !important; }
+    .active-model-name { font-size: 0.84rem !important; }
+    .model-score-pill { font-size: 0.64rem !important; }
     .best-note { font-size: 0.62rem !important; }
-    .tag { font-size: 0.52rem !important; padding: 0.14rem 0.4rem !important; }
+}
+
+/* ── Ultra-Small Phones (≤360px) ── */
+@media (max-width: 360px) {
+    .tool-btn-row {
+        grid-template-columns: 1fr !important;
+    }
+    .metric-grid {
+        grid-template-columns: 1fr !important;
+    }
+    .header-left {
+        padding-right: 4.4rem !important;
+    }
+    .app-title {
+        font-size: 0.96rem !important;
+    }
 }
 
 footer { display: none !important; }
@@ -2098,53 +2289,6 @@ INIT_JS = """
     fixViewport();
     setTimeout(fixViewport, 500);
 
-    /* ── Full-width consistency fix — force every block to equal width ── */
-    const fixWidths = () => {
-        const pad = window.innerWidth <= 520 ? '0.45rem' :
-                    window.innerWidth <= 960 ? '0.65rem' : '1rem';
-
-        /* Root container */
-        const containers = document.querySelectorAll(
-            '.gradio-container, gradio-app, .main, .contain, .wrap'
-        );
-        containers.forEach(el => {
-            el.style.width     = '100%';
-            el.style.maxWidth  = '100vw';
-            el.style.boxSizing = 'border-box';
-            el.style.overflowX = 'hidden';
-            el.style.margin    = '0';
-            if (window.innerWidth <= 960) {
-                el.style.padding = '0';
-            }
-        });
-
-        /* Outer padding wrapper */
-        const outerPad = document.querySelector('.gradio-container');
-        if (outerPad && window.innerWidth <= 960) {
-            outerPad.style.padding = pad;
-        }
-
-        if (window.innerWidth > 960) return;
-
-        /* Every direct child block should be full width */
-        document.querySelectorAll(
-            '.gradio-container .block, .gradio-container .form, ' +
-            '.gradio-container .gr-block, .result-section, .left-panel'
-        ).forEach(el => {
-            el.style.width    = '100%';
-            el.style.maxWidth = '100%';
-            el.style.boxSizing = 'border-box';
-        });
-
-        /* Accordion panels */
-        document.querySelectorAll('.result-section, [class*="accordion"]').forEach(el => {
-            el.style.width    = '100%';
-            el.style.maxWidth = '100%';
-            el.style.margin   = '0 0 0.75rem 0';
-            el.style.boxSizing = 'border-box';
-        });
-    };
-
     /* ── Theme toggle (defaults to White + Medical Green Light Mode) ── */
     const applyTheme = (isDark) => {
         document.documentElement.classList.toggle('theme-dark', isDark);
@@ -2202,11 +2346,11 @@ INIT_JS = """
         });
     };
 
-    /* ── Force column stacking on mobile ── */
+    /* ── Stack ONLY the main two-column layout row on tablet/mobile ── */
     const stackColumns = () => {
+        const rows = document.querySelectorAll('.main-layout-row');
         if (window.innerWidth > 960) {
-            /* Reset inline styles on desktop so CSS layout takes over */
-            document.querySelectorAll('.gradio-container .gradio-row').forEach(row => {
+            rows.forEach(row => {
                 row.style.removeProperty('flex-direction');
                 row.style.removeProperty('flex-wrap');
                 row.querySelectorAll(':scope > div').forEach(col => {
@@ -2218,13 +2362,13 @@ INIT_JS = """
             });
             return;
         }
-        document.querySelectorAll('.gradio-container .gradio-row').forEach(row => {
+        rows.forEach(row => {
             row.style.flexDirection = 'column';
-            row.style.flexWrap = 'wrap';
+            row.style.flexWrap = 'nowrap';
             row.querySelectorAll(':scope > div').forEach(col => {
                 col.style.width    = '100%';
                 col.style.maxWidth = '100%';
-                col.style.flex     = '0 0 100%';
+                col.style.flex     = '0 0 auto';
                 col.style.minWidth = '0';
             });
         });
@@ -2235,6 +2379,7 @@ INIT_JS = """
         if (window.__cxrObserverStarted) return;
         window.__cxrObserverStarted = true;
         const obs = new MutationObserver(() => {
+            bindToggle();
             lockDropdownTyping();
             stackColumns();
         });
@@ -2245,14 +2390,13 @@ INIT_JS = """
         bindToggle();
         lockDropdownTyping();
         stackColumns();
-        fixWidths();
         startObserver();
     };
 
     runAll();
     [300, 800, 1500, 3000].forEach(t => setTimeout(runAll, t));
 
-    window.addEventListener('resize', () => { stackColumns(); fixWidths(); }, { passive: true });
+    window.addEventListener('resize', () => { stackColumns(); }, { passive: true });
 }
 """
 
@@ -2535,7 +2679,7 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
 
     tech_open = gr.State(False)
 
-    with gr.Row(equal_height=False):
+    with gr.Row(equal_height=False, elem_classes=["main-layout-row"]):
 
         # ── LEFT (Simple Normal-User Controls + On-Demand Technical Details) ──
         with gr.Column(scale=1, min_width=0, elem_classes=["left-panel"]):
@@ -2648,7 +2792,7 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
                     breakdown_out = gr.Plot(value=_blank_fig("Model breakdown will appear here"), show_label=False)
 
     with gr.Column(visible=False) as tech_metrics:
-        with gr.Accordion("📈 Model Performance Metrics", open=False):
+        with gr.Accordion("📈 Model Performance Metrics", open=False, elem_classes=["result-section"]):
             gr.HTML(METRICS_HTML)
             _loaded_names = " · ".join(_DISPLAY_NAME.get(k, k) for k in LOADED_MODELS) or "none loaded"
             if len(LOADED_MODELS) == 1:
