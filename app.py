@@ -217,6 +217,34 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
+from matplotlib import font_manager as _fm
+
+def _register_matplotlib_fonts():
+    fonts_dir = os.path.join(_BASE, "assets", "fonts")
+    if not os.path.isdir(fonts_dir):
+        return
+    loaded_sans = False
+    loaded_mono = False
+    for fname in sorted(os.listdir(fonts_dir)):
+        if not fname.lower().endswith(".ttf"):
+            continue
+        fpath = os.path.join(fonts_dir, fname)
+        try:
+            _fm.fontManager.addfont(fpath)
+            if fname.startswith("AnthropicSans"):
+                loaded_sans = True
+            elif fname.startswith("AnthropicMono"):
+                loaded_mono = True
+        except Exception as e:
+            print(f"  font load skipped ({fname}): {e}", flush=True)
+    if loaded_sans:
+        plt.rcParams["font.family"] = "sans-serif"
+        plt.rcParams["font.sans-serif"] = ["AnthropicSans", "DejaVu Sans", "sans-serif"]
+    if loaded_mono:
+        plt.rcParams["font.monospace"] = ["AnthropicMono", "DejaVu Sans Mono", "monospace"]
+    plt.rcParams["axes.unicode_minus"] = False
+
+_register_matplotlib_fonts()
 import pandas as pd
 
 from PIL import Image
@@ -462,9 +490,9 @@ def _build_welcome_report_html():
         )
 
     cards_html = "".join([
-        _card(img_xray, svg_xray, "01", "Chest X-Ray Input", "Frontal radiograph standardized for clinical AI screening"),
-        _card(img_seg,  svg_seg,  "02", "Lung Segmentation", "Anatomical lung boundary mapping via pretrained PSPNet"),
-        _card(img_cam,  svg_cam,  "03", "Grad-CAM++ XAI",    "Visual localization of key regions driving AI prediction"),
+        _card(img_xray, svg_xray, "01", "Chest X-Ray Input", "Standardized frontal radiograph"),
+        _card(img_seg,  svg_seg,  "02", "Lung Segmentation", "Anatomical PSPNet lung boundary"),
+        _card(img_cam,  svg_cam,  "03", "Grad-CAM++ XAI",    "Key diagnostic region heatmap"),
     ])
 
     return f"""
@@ -910,8 +938,45 @@ def _build_md(pred, conf, probs, model_name, activation=None, per_model=None):
     '''
 
 
+# ── EMBEDDED ANTHROPIC WEB FONTS (@font-face via inline WOFF2) ──
+def _build_font_face_css():
+    import base64
+    fonts_dir = os.path.join(_BASE, "assets", "fonts")
+    if not os.path.isdir(fonts_dir):
+        return ""
+    specs = [
+        ("AnthropicSans",  "AnthropicSans-Romans.woff2",   "normal", "300 800"),
+        ("AnthropicSans",  "AnthropicSans-Italics.woff2",  "italic", "300 800"),
+        ("AnthropicSerif", "AnthropicSerif-Romans.woff2",  "normal", "300 800"),
+        ("AnthropicSerif", "AnthropicSerif-Italics.woff2", "italic", "300 800"),
+        ("AnthropicMono",  "AnthropicMono.woff2",          "normal", "300 800"),
+    ]
+    blocks = []
+    for family, fname, style, weight in specs:
+        fpath = os.path.join(fonts_dir, fname)
+        if not os.path.exists(fpath):
+            continue
+        try:
+            with open(fpath, "rb") as fh:
+                b64 = base64.b64encode(fh.read()).decode("ascii")
+            blocks.append(
+                f"@font-face {{\n"
+                f"    font-family: '{family}';\n"
+                f"    src: url('data:font/woff2;base64,{b64}') format('woff2');\n"
+                f"    font-weight: {weight};\n"
+                f"    font-style: {style};\n"
+                f"    font-display: swap;\n"
+                f"}}"
+            )
+        except Exception as e:
+            print(f"  web font load skipped ({fname}): {e}", flush=True)
+    return "\n".join(blocks) + ("\n" if blocks else "")
+
+
+_FONT_FACE_CSS = _build_font_face_css()
+
 # ── CSS ──────────────────────────────────────────────────────
-CSS = """
+CSS = _FONT_FACE_CSS + """
 /* Google Fonts are deliberately avoided here to keep the app compatible with
    Gradio's CSS-injection pipeline, which rejects @import rules. */
 
@@ -919,14 +984,32 @@ CSS = """
    WHITE + MEDICAL GREEN (DEFAULT CLINICAL THEME)
    ══════════════════════════════════════════════ */
 :root {
-    --bg:       #f4faf7;
-    --card:     #ffffff;
-    --panel:    #e8f5ef;
-    --wht:      #0f2922;
-    --mut:      #4b6b62;
-    --acc:      #059669;
-    --acc-dark: #047857;
-    --bdr:      #cde4d9;
+    --bg:             #f2f9f6;
+    --card:           #ffffff;
+    --panel:          #e6f4ee;
+    --panel-soft:     #f5fbf8;
+    --wht:            #0f2922;
+    --mut:            #4b6b62;
+    --acc:            #059669;
+    --acc-dark:       #047857;
+    --bdr:            #c4dfd3;
+    --bdr-strong:     #8ac9b0;
+
+    /* Button tokens (switch cleanly between Light & Dark) */
+    --btn-details-bg:     #edf9f3;
+    --btn-details-hover:  #dcf4e8;
+    --btn-details-text:   #047857;
+    --btn-details-bdr:    #10b981;
+    --btn-tool-bg:        #e6f6ef;
+    --btn-tool-hover:     #059669;
+    --btn-tool-text:      #065f46;
+    --btn-tool-hover-txt: #ffffff;
+    --btn-tool-bdr:       #6ee7b7;
+    --btn-shadow:         0 2px 6px rgba(4, 120, 87, 0.10);
+    --card-shadow:        0 6px 22px rgba(4, 120, 87, 0.06);
+
+    --font:      'AnthropicSans', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    --font-mono: 'AnthropicMono', ui-monospace, SFMono-Regular, monospace !important;
 
     --body-background-fill:        var(--bg)    !important;
     --background-fill-primary:     var(--bg)    !important;
@@ -954,9 +1037,10 @@ CSS = """
     --button-primary-background-fill:       linear-gradient(135deg,#047857,#059669) !important;
     --button-primary-background-fill-hover: linear-gradient(135deg,#059669,#10b981) !important;
     --button-primary-text-color:            #ffffff  !important;
-    --button-secondary-background-fill:     #ffffff  !important;
-    --button-secondary-text-color:          var(--wht) !important;
-    --button-secondary-border-color:        var(--bdr) !important;
+    --button-secondary-background-fill:     var(--btn-tool-bg) !important;
+    --button-secondary-background-fill-hover: var(--btn-details-hover) !important;
+    --button-secondary-text-color:          var(--btn-tool-text) !important;
+    --button-secondary-border-color:        var(--btn-tool-bdr) !important;
 
     --tab-item-background-fill:          transparent  !important;
     --tab-item-selected-background-fill: var(--panel) !important;
@@ -968,15 +1052,31 @@ CSS = """
 /* ══════════════════════════════════════════════
    OPTIONAL MEDICAL DARK MODE (toggleable)
    ══════════════════════════════════════════════ */
-html.theme-dark {
-    --bg:       #071411;
-    --card:     #0d1f1b;
-    --panel:    #142e27;
-    --wht:      #e6f4ef;
-    --mut:      #8ab0a4;
-    --acc:      #10b981;
-    --acc-dark: #34d399;
-    --bdr:      #1f4339;
+html.theme-dark,
+body.theme-dark,
+gradio-app.theme-dark {
+    --bg:             #071411;
+    --card:           #0d1f1b;
+    --panel:          #142e27;
+    --panel-soft:     #0a1a16;
+    --wht:            #e6f4ef;
+    --mut:            #8ab0a4;
+    --acc:            #10b981;
+    --acc-dark:       #34d399;
+    --bdr:            #1f4339;
+    --bdr-strong:     #2d6a58;
+
+    --btn-details-bg:     #112d25;
+    --btn-details-hover:  #173d32;
+    --btn-details-text:   #6ee7b7;
+    --btn-details-bdr:    #10b981;
+    --btn-tool-bg:        #13342b;
+    --btn-tool-hover:     #059669;
+    --btn-tool-text:      #d1fae5;
+    --btn-tool-hover-txt: #ffffff;
+    --btn-tool-bdr:       #266855;
+    --btn-shadow:         0 2px 8px rgba(0, 0, 0, 0.30);
+    --card-shadow:        0 8px 26px rgba(0, 0, 0, 0.28);
 
     --body-background-fill:        #071411 !important;
     --background-fill-primary:     #071411 !important;
@@ -1003,9 +1103,10 @@ html.theme-dark {
 
     --button-primary-background-fill:       linear-gradient(135deg,#059669,#10b981) !important;
     --button-primary-background-fill-hover: linear-gradient(135deg,#10b981,#34d399) !important;
-    --button-secondary-background-fill:     #142e27 !important;
-    --button-secondary-text-color:          #e6f4ef !important;
-    --button-secondary-border-color:        #1f4339 !important;
+    --button-secondary-background-fill:     #13342b !important;
+    --button-secondary-background-fill-hover: #1a473a !important;
+    --button-secondary-text-color:          #d1fae5 !important;
+    --button-secondary-border-color:        #266855 !important;
     --tab-item-selected-background-fill:    #142e27 !important;
     --tab-item-selected-border-color:       #10b981 !important;
     --tab-item-text-color:                  #8ab0a4 !important;
@@ -1027,27 +1128,62 @@ html.theme-dark .gradio-container > div {
 /* ══════════════════════
    SHARED BASE
    ══════════════════════ */
-body, html { font-family: 'DM Sans', sans-serif !important; }
+body, html, gradio-app, .gradio-container,
+.gradio-container button, .gradio-container input, .gradio-container select,
+.gradio-container textarea, .gradio-container label, .gradio-container p,
+.gradio-container h1, .gradio-container h2, .gradio-container h3, .gradio-container h4,
+.gradio-container .prose, .gradio-container .markdown {
+    font-family: 'AnthropicSans', -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
 
 body, gradio-app, .gradio-container, .main {
     background: var(--bg) !important;
     color: var(--wht) !important;
 }
 
-/* Upload area */
-[data-testid="image"], .upload-container {
+.gradio-container {
+    padding: 0.6rem 0.9rem !important;
+}
+
+/* ── Left Panel Enclosing Card (matches right Diagnostic Report card) ── */
+.left-panel {
     background: var(--card) !important;
-    border: 2px dashed #93ccb5 !important;
+    border: 1px solid var(--bdr) !important;
     border-radius: 14px !important;
+    padding: 0.8rem !important;
+    box-shadow: var(--card-shadow) !important;
+    gap: 0.6rem !important;
+}
+
+/* ── Upload Area: Clean Complete 4-Sided Border (no clipped top border) ── */
+.xray-upload-box {
+    background: var(--panel-soft) !important;
+    border: 1.5px dashed var(--bdr-strong) !important;
+    border-radius: 12px !important;
+    padding: 0.25rem !important;
+    overflow: hidden !important;
     transition: border-color 0.2s, box-shadow 0.2s !important;
 }
-[data-testid="image"]:hover {
+.xray-upload-box:hover {
     border-color: var(--acc) !important;
-    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12) !important;
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14) !important;
 }
-html.theme-dark [data-testid="image"],
-html.theme-dark .upload-container {
-    border-color: #28594b !important;
+.xray-upload-box [data-testid="image"],
+.xray-upload-box .upload-container,
+.xray-upload-box .image-container {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+.xray-upload-box > label,
+.xray-upload-box .label-wrap,
+.xray-upload-box [data-testid="block-label"] {
+    border-radius: 8px !important;
+    border: 1px solid var(--bdr) !important;
+    background: var(--panel) !important;
+    color: var(--acc-dark) !important;
+    font-weight: 700 !important;
+    font-size: 0.74rem !important;
 }
 
 /* Plot area */
@@ -1063,7 +1199,7 @@ html.theme-dark .upload-container {
 .prose code {
     background: var(--panel) !important;
     color: var(--acc-dark) !important;
-    font-family: 'Space Mono', monospace !important;
+    font-family: 'AnthropicMono', monospace !important;
     padding: 0.1em 0.35em !important;
     border-radius: 4px !important;
 }
@@ -1094,71 +1230,87 @@ input[role="combobox"] {
     display: none !important;
 }
 
-/* ── Medical Hero Header ── */
+/* ── Compact Single-Row Medical Hero Header ── */
 .app-header {
-    text-align: center;
-    padding: 1.55rem 1.2rem 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.9rem;
+    padding: 0.7rem 1.05rem;
     background: linear-gradient(135deg, #ffffff 0%, #edf9f3 55%, #ffffff 100%);
     border: 1px solid var(--bdr);
-    border-top: 4px solid #059669;
-    border-radius: 16px;
-    margin-bottom: 1.05rem;
+    border-left: 4px solid #059669;
+    border-radius: 14px;
+    margin-bottom: 0.7rem;
     position: relative;
-    box-shadow: 0 8px 28px rgba(4, 120, 87, 0.07);
+    box-shadow: var(--card-shadow);
 }
-html.theme-dark .app-header {
+html.theme-dark .app-header,
+body.theme-dark .app-header,
+gradio-app.theme-dark .app-header {
     background: linear-gradient(135deg, #0d1f1b 0%, #102a23 55%, #0d1f1b 100%) !important;
     border-color: #1f4339 !important;
-    border-top-color: #10b981 !important;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28) !important;
+    border-left-color: #10b981 !important;
 }
-.header-brand-row {
-    display: inline-flex;
+.header-left {
+    display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    margin-bottom: 0.35rem;
+    gap: 0.7rem;
+    min-width: 0;
+}
+.header-text {
+    text-align: left;
+    min-width: 0;
+}
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-shrink: 0;
 }
 .med-emblem {
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    height: 38px;
     flex-shrink: 0;
-    filter: drop-shadow(0 3px 8px rgba(5, 150, 105, 0.2));
+    filter: drop-shadow(0 2px 6px rgba(5, 150, 105, 0.18));
 }
 .app-title {
-    font-size: 1.95rem;
-    font-weight: 800;
+    font-family: 'AnthropicSerif', Georgia, serif !important;
+    font-size: 1.42rem;
+    font-weight: 700;
     color: var(--wht);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.015em;
     line-height: 1.15;
 }
 .app-sub {
-    font-family: 'Space Mono', monospace;
-    font-size: 0.72rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.66rem;
     color: var(--acc-dark);
-    letter-spacing: 2.6px;
+    letter-spacing: 1.8px;
     text-transform: uppercase;
-    margin-bottom: 0.55rem;
+    margin-top: 0.15rem;
     font-weight: 700;
 }
-.ecg-divider {
-    display: flex;
-    justify-content: center;
-    margin: 0.2rem auto 0.65rem;
-    opacity: 0.85;
-}
-.ecg-divider svg {
-    width: 220px;
-    height: 20px;
+.ecg-inline {
+    width: 36px;
+    height: 12px;
+    vertical-align: middle;
 }
 .tag-row {
-    display: flex; justify-content: center;
-    gap: 0.45rem; flex-wrap: wrap; margin-bottom: 0.2rem;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
 }
 .tag {
-    padding: 0.22rem 0.75rem; border-radius: 999px;
-    font-family: 'Space Mono', monospace;
-    font-size: 0.7rem; font-weight: 700;
+    padding: 0.18rem 0.6rem;
+    border-radius: 999px;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.64rem;
+    font-weight: 700;
 }
 .t-c { background:#fef2f2; color:#b91c1c; border:1px solid #fca5a5; }
 .t-n { background:#ecfdf5; color:#047857; border:1px solid #6ee7b7; }
@@ -1166,137 +1318,308 @@ html.theme-dark .app-header {
 .t-t { background:#fffbeb; color:#b45309; border:1px solid #fcd34d; }
 .t-a { background:#ecfdf5; color:#047857; border:1px solid #6ee7b7; }
 
-html.theme-dark .t-c { background:#3b161a !important; color:#fca5a5 !important; border-color:#ef4444 !important; }
-html.theme-dark .t-n { background:#0d3326 !important; color:#6ee7b7 !important; border-color:#10b981 !important; }
-html.theme-dark .t-p { background:#11263d !important; color:#93c5fd !important; border-color:#38bdf8 !important; }
-html.theme-dark .t-t { background:#3a2711 !important; color:#fcd34d !important; border-color:#f59e0b !important; }
-html.theme-dark .t-a { background:#0d3326 !important; color:#6ee7b7 !important; border-color:#10b981 !important; }
+html.theme-dark .t-c, gradio-app.theme-dark .t-c { background:#3b161a !important; color:#fca5a5 !important; border-color:#ef4444 !important; }
+html.theme-dark .t-n, gradio-app.theme-dark .t-n { background:#0d3326 !important; color:#6ee7b7 !important; border-color:#10b981 !important; }
+html.theme-dark .t-p, gradio-app.theme-dark .t-p { background:#11263d !important; color:#93c5fd !important; border-color:#38bdf8 !important; }
+html.theme-dark .t-t, gradio-app.theme-dark .t-t { background:#3a2711 !important; color:#fcd34d !important; border-color:#f59e0b !important; }
+html.theme-dark .t-a, gradio-app.theme-dark .t-a { background:#0d3326 !important; color:#6ee7b7 !important; border-color:#10b981 !important; }
 
 .best-note {
-    font-family: 'Space Mono', monospace;
-    font-size: 0.7rem; color: var(--acc-dark);
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.68rem; color: var(--acc-dark);
     font-weight: 700;
-    margin: 0.2rem 0 0.4rem;
+    margin: 0.1rem 0 0.3rem;
     display: flex; align-items: center; gap: 0.4rem;
 }
-.best-note .star {
-    background: #ecfdf5; color: #047857;
-    border: 1px solid #6ee7b7; border-radius: 6px;
-    padding: 0.1rem 0.4rem; font-weight: 700;
+.active-dot {
+    width: 7px; height: 7px; border-radius: 999px;
+    background: var(--acc); display: inline-block;
+    box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.25);
 }
 
 #theme-toggle {
-    position: absolute; right: 1rem; top: 1.15rem;
-    background: var(--card); color: var(--wht);
-    border: 1px solid var(--bdr); border-radius: 9px;
-    padding: 0.35rem 0.75rem; cursor: pointer;
-    font-family: 'Space Mono', monospace;
-    font-size: 0.74rem; font-weight: 700;
+    position: static;
+    background: var(--panel);
+    color: var(--wht);
+    border: 1.5px solid var(--bdr-strong);
+    border-radius: 9px;
+    padding: 0.32rem 0.72rem;
+    cursor: pointer;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.72rem;
+    font-weight: 700;
+    min-height: 34px !important;
     transition: border-color 0.2s, color 0.2s, background 0.2s;
-    z-index: 100;
+    white-space: nowrap;
 }
 #theme-toggle:hover {
     border-color: var(--acc);
     color: var(--acc-dark);
+    background: var(--card);
+}
+
+/* ── Polished Primary & Secondary Action Buttons ── */
+.primary-run-btn,
+.primary-run-btn button {
+    border-radius: 10px !important;
+    font-weight: 700 !important;
+    font-size: 0.95rem !important;
+    min-height: 44px !important;
+    box-shadow: 0 4px 12px rgba(4, 120, 87, 0.25) !important;
+    transition: transform 0.15s, box-shadow 0.15s !important;
+}
+.primary-run-btn:hover,
+.primary-run-btn button:hover {
+    transform: translateY(-1px) !important;
+    box-shadow: 0 6px 16px rgba(4, 120, 87, 0.32) !important;
+}
+
+.details-toggle-btn,
+.details-toggle-btn button,
+button.details-toggle-btn {
+    background: var(--btn-details-bg) !important;
+    color: var(--btn-details-text) !important;
+    border: 1.5px solid var(--btn-details-bdr) !important;
+    border-radius: 10px !important;
+    font-weight: 700 !important;
+    font-size: 0.84rem !important;
+    min-height: 40px !important;
+    box-shadow: var(--btn-shadow) !important;
+    transition: background 0.18s, transform 0.15s, box-shadow 0.18s !important;
+}
+.details-toggle-btn:hover,
+.details-toggle-btn button:hover,
+button.details-toggle-btn:hover {
+    background: var(--btn-details-hover) !important;
+    transform: translateY(-1px) !important;
+}
+
+/* ── Technical Controls Panel (Card + Model Pill + Toggle + Real Tactile Tool Buttons) ── */
+.tech-controls-box {
+    background: var(--panel-soft) !important;
+    border: 1px solid var(--bdr) !important;
+    border-radius: 12px !important;
+    padding: 0.7rem !important;
+    margin-top: 0.15rem !important;
+    gap: 0.55rem !important;
+}
+
+.active-model-card {
+    background: var(--card);
+    border: 1px solid var(--bdr);
+    border-radius: 10px;
+    padding: 0.55rem 0.72rem;
+}
+.active-model-top {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.25rem;
+}
+.active-model-label {
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+    color: var(--acc-dark);
+}
+.active-model-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+.active-model-name {
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: var(--wht);
+}
+.model-score-pill {
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--acc-dark);
     background: var(--panel);
+    border: 1px solid var(--btn-tool-bdr);
+    border-radius: 999px;
+    padding: 0.14rem 0.55rem;
+}
+
+/* Styled Checkbox Row for Grad-CAM++ Toggle */
+.xai-toggle-box {
+    background: var(--card) !important;
+    border: 1.5px solid var(--bdr) !important;
+    border-radius: 10px !important;
+    padding: 0.45rem 0.68rem !important;
+    transition: border-color 0.18s, background 0.18s !important;
+}
+.xai-toggle-box:hover {
+    border-color: var(--acc) !important;
+    background: var(--panel) !important;
+}
+.xai-toggle-box label {
+    cursor: pointer !important;
+    font-weight: 600 !important;
+    font-size: 0.83rem !important;
+    color: var(--wht) !important;
+    gap: 0.5rem !important;
+}
+.xai-toggle-box input[type="checkbox"] {
+    accent-color: var(--acc) !important;
+    width: 16px !important;
+    height: 16px !important;
+    cursor: pointer !important;
+}
+
+/* Tactile Tool Buttons (Grad-CAM vs ++, Lung Segmentation) */
+.tool-btn-row {
+    gap: 0.5rem !important;
+}
+.tool-btn,
+.tool-btn button,
+button.tool-btn {
+    background: var(--btn-tool-bg) !important;
+    color: var(--btn-tool-text) !important;
+    border: 1.5px solid var(--btn-tool-bdr) !important;
+    border-radius: 10px !important;
+    font-weight: 700 !important;
+    font-size: 0.8rem !important;
+    min-height: 40px !important;
+    padding: 0.4rem 0.55rem !important;
+    box-shadow: var(--btn-shadow) !important;
+    transition: background 0.18s, color 0.18s, border-color 0.18s, transform 0.15s !important;
+}
+.tool-btn:hover,
+.tool-btn button:hover,
+button.tool-btn:hover {
+    background: var(--btn-tool-hover) !important;
+    color: var(--btn-tool-hover-txt) !important;
+    border-color: var(--btn-tool-hover) !important;
+    transform: translateY(-1px) !important;
+}
+
+.tech-banner {
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.72rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--acc-dark);
+    font-weight: 700;
+    margin: 0.15rem 0 0.25rem;
 }
 
 /* Metrics table */
-.mtable { width:100%; border-collapse:collapse; font-family:'Space Mono',monospace; font-size:0.8rem; }
+.mtable { width:100%; border-collapse:collapse; font-family:'AnthropicMono',monospace !important; font-size:0.8rem; }
 .mtable th { background:var(--panel); color:var(--acc-dark); padding:0.55rem 0.85rem; text-align:left; border:1px solid var(--bdr); }
 .mtable td { padding:0.48rem 0.85rem; border:1px solid var(--bdr); color:var(--wht); }
 .mtable tr:nth-child(even) td { background:var(--bg); }
 .mtable tr:nth-child(odd)  td { background:var(--card); }
 .mtable .best td { color:#047857 !important; font-weight:700; background:#ecfdf5 !important; }
-html.theme-dark .mtable .best td { color:#34d399 !important; background:#0d3326 !important; }
+html.theme-dark .mtable .best td, gradio-app.theme-dark .mtable .best td { color:#34d399 !important; background:#0d3326 !important; }
 
 /* Clean HTML report */
-.report-card { background:var(--card); color:var(--wht); font-family:'DM Sans',sans-serif; padding:1rem 0.35rem; }
-.report-title { display:flex; align-items:center; gap:0.65rem; font-size:1.45rem; font-weight:700; margin-bottom:1rem; color:var(--wht); }
-.status-dot { width:20px; height:20px; border-radius:999px; display:inline-block; box-shadow:0 0 12px currentColor; }
-.metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:0.75rem; margin-bottom:1.35rem; }
-.metric-box { background:var(--bg); border:1px solid var(--bdr); border-radius:12px; padding:0.85rem 1rem; }
-.metric-box span { display:block; color:var(--mut); font-size:0.76rem; margin-bottom:0.35rem; text-transform:uppercase; letter-spacing:0.08em; font-weight:600; }
-.metric-box strong { display:flex; align-items:center; gap:0.4rem; color:var(--wht); font-size:1rem; }
-.metric-box small { color:var(--mut); font-size:0.82rem; }
-.metric-box i { width:13px; height:13px; border-radius:999px; display:inline-block; }
-.report-section { border-top:1px solid var(--bdr); padding-top:1rem; margin-top:1rem; }
-.report-section h3 { margin:0 0 0.9rem; font-size:1.05rem; color:var(--wht); }
-.prob-list { display:flex; flex-direction:column; gap:0.65rem; }
-.prob-row { display:grid; grid-template-columns:150px 1fr 80px; align-items:center; gap:0.75rem; background:var(--bg); border:1px solid var(--bdr); border-radius:12px; padding:0.65rem 0.8rem; }
+.report-card { background:var(--card); color:var(--wht); font-family:'AnthropicSans',sans-serif !important; padding:0.85rem 0.35rem; }
+.report-title { display:flex; align-items:center; gap:0.65rem; font-size:1.38rem; font-weight:700; margin-bottom:0.85rem; color:var(--wht); }
+.status-dot { width:18px; height:18px; border-radius:999px; display:inline-block; box-shadow:0 0 12px currentColor; }
+.metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:0.7rem; margin-bottom:1.15rem; }
+.metric-box { background:var(--bg); border:1px solid var(--bdr); border-radius:12px; padding:0.75rem 0.9rem; }
+.metric-box span { display:block; color:var(--mut); font-size:0.74rem; margin-bottom:0.3rem; text-transform:uppercase; letter-spacing:0.08em; font-weight:600; }
+.metric-box strong { display:flex; align-items:center; gap:0.4rem; color:var(--wht); font-size:0.96rem; }
+.metric-box small { color:var(--mut); font-size:0.8rem; }
+.metric-box i { width:12px; height:12px; border-radius:999px; display:inline-block; }
+.report-section { border-top:1px solid var(--bdr); padding-top:0.85rem; margin-top:0.85rem; }
+.report-section h3 { margin:0 0 0.75rem; font-size:1rem; color:var(--wht); }
+.prob-list { display:flex; flex-direction:column; gap:0.55rem; }
+.prob-row { display:grid; grid-template-columns:145px 1fr 78px; align-items:center; gap:0.7rem; background:var(--bg); border:1px solid var(--bdr); border-radius:10px; padding:0.55rem 0.75rem; }
 .prob-row.best { border-color:var(--acc); box-shadow:inset 4px 0 0 var(--acc); background:#edf9f3; }
-html.theme-dark .prob-row.best { background:#0f2b23 !important; }
-.prob-name { display:flex; align-items:center; gap:0.5rem; font-family:'Space Mono',monospace; font-size:0.82rem; color:var(--wht); font-weight:600; }
-.prob-dot { width:10px; height:10px; border-radius:999px; display:inline-block; }
-.prob-track { height:14px; background:var(--panel); border:1px solid var(--bdr); border-radius:999px; overflow:hidden; }
+html.theme-dark .prob-row.best, gradio-app.theme-dark .prob-row.best { background:#0f2b23 !important; }
+.prob-name { display:flex; align-items:center; gap:0.45rem; font-family:'AnthropicMono',monospace !important; font-size:0.8rem; color:var(--wht); font-weight:600; }
+.prob-dot { width:9px; height:9px; border-radius:999px; display:inline-block; }
+.prob-track { height:13px; background:var(--panel); border:1px solid var(--bdr); border-radius:999px; overflow:hidden; }
 .prob-fill { height:100%; border-radius:999px; }
 .prob-value { text-align:right; font-weight:700; color:var(--wht); }
 .report-table { width:100%; border-collapse:collapse; overflow:hidden; border-radius:12px; }
-.report-table th, .report-table td { padding:0.65rem 0.8rem; border:1px solid var(--bdr); color:var(--wht); }
+.report-table th, .report-table td { padding:0.6rem 0.75rem; border:1px solid var(--bdr); color:var(--wht); }
 .report-table th { background:var(--panel); color:var(--acc-dark); text-align:left; }
 .report-note {
-    margin-top:1.35rem; padding:0.85rem 1rem;
+    margin-top:1.1rem; padding:0.75rem 0.9rem;
     border-top:none; border-left:3px solid var(--acc);
     background:var(--bg); border-radius:0 10px 10px 0;
-    color:var(--mut); font-style:italic; font-size:0.85rem; line-height:1.55;
+    color:var(--mut); font-style:italic; font-size:0.82rem; line-height:1.5;
 }
 .report-summary {
-    color: var(--wht); font-size: 0.94rem; line-height: 1.55;
-    margin: -0.3rem 0 1.15rem; padding: 0.75rem 0.95rem;
+    color: var(--wht); font-size: 0.9rem; line-height: 1.5;
+    margin: -0.2rem 0 0.95rem; padding: 0.65rem 0.85rem;
     background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px;
 }
-html.theme-dark .report-summary {
+html.theme-dark .report-summary, gradio-app.theme-dark .report-summary {
     background: #0f2b23 !important; border-color: #1f5c4a !important;
 }
 
-/* ── Welcome Card + Real Thesis Visual Gallery ── */
+/* ── Compact Screen-Fitting Welcome Card + Real Thesis Visual Gallery ── */
 .empty-report {
-    text-align: center; padding: 1.35rem 1rem 1.2rem !important;
+    text-align: center;
+    padding: 0.65rem 0.65rem 0.6rem !important;
 }
 .empty-badge {
-    display: inline-flex; align-items: center; gap: 0.45rem;
+    display: inline-flex; align-items: center; gap: 0.4rem;
     background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0;
-    border-radius: 999px; padding: 0.28rem 0.85rem;
-    font-family: 'Space Mono', monospace; font-size: 0.72rem; font-weight: 700;
-    margin-bottom: 0.75rem;
+    border-radius: 999px; padding: 0.2rem 0.72rem;
+    font-family: 'AnthropicMono', monospace !important; font-size: 0.68rem; font-weight: 700;
+    margin-bottom: 0.45rem;
 }
-html.theme-dark .empty-badge {
+html.theme-dark .empty-badge, gradio-app.theme-dark .empty-badge {
     background: #0d3326 !important; color: #6ee7b7 !important; border-color: #1f5c4a !important;
 }
 .pulse-dot {
-    width: 8px; height: 8px; border-radius: 999px;
+    width: 7px; height: 7px; border-radius: 999px;
     background: #059669; display: inline-block;
-    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.25);
+    box-shadow: 0 0 0 2.5px rgba(5, 150, 105, 0.25);
 }
-.empty-title { font-size: 1.3rem; font-weight: 800; color: var(--wht); margin-bottom: 0.45rem; }
-.empty-sub { color: var(--mut); font-size: 0.92rem; max-width: 540px; margin: 0 auto 1.15rem; line-height: 1.55; }
+.empty-title {
+    font-family: 'AnthropicSerif', Georgia, serif !important;
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--wht);
+    margin-bottom: 0.28rem;
+}
+.empty-sub {
+    color: var(--mut);
+    font-size: 0.84rem;
+    max-width: 520px;
+    margin: 0 auto 0.72rem;
+    line-height: 1.45;
+}
 
 .thesis-gallery {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.85rem;
-    margin: 0 auto 1.15rem;
+    gap: 0.65rem;
+    max-width: 570px;
+    margin: 0 auto 0.72rem;
     text-align: left;
 }
 .thesis-card {
     background: var(--bg);
     border: 1px solid var(--bdr);
-    border-radius: 12px;
-    padding: 0.65rem;
+    border-radius: 10px;
+    padding: 0.48rem;
     transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 .thesis-card:hover {
     transform: translateY(-2px);
     border-color: var(--acc);
-    box-shadow: 0 8px 20px rgba(5, 150, 105, 0.1);
+    box-shadow: 0 6px 16px rgba(5, 150, 105, 0.12);
 }
 .thesis-media {
     position: relative;
-    border-radius: 8px;
+    border-radius: 7px;
     overflow: hidden;
     background: #0f172a;
     aspect-ratio: 1 / 1;
-    margin-bottom: 0.55rem;
+    max-height: 155px;
+    margin: 0 auto 0.4rem;
     border: 1px solid var(--bdr);
 }
 .gradio-container .thesis-media img.thesis-thumb,
@@ -1309,93 +1632,57 @@ html.theme-dark .empty-badge {
 }
 .thesis-step {
     position: absolute;
-    top: 7px; left: 7px;
+    top: 5px; left: 5px;
     background: rgba(4, 120, 87, 0.92);
     color: #ffffff;
-    font-family: 'Space Mono', monospace;
-    font-size: 0.66rem;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.62rem;
     font-weight: 700;
-    padding: 0.16rem 0.45rem;
-    border-radius: 6px;
+    padding: 0.12rem 0.38rem;
+    border-radius: 5px;
 }
 .thesis-card-title {
-    font-size: 0.86rem;
+    font-size: 0.8rem;
     font-weight: 700;
     color: var(--wht);
-    margin-bottom: 0.18rem;
+    margin-bottom: 0.12rem;
+    line-height: 1.25;
 }
 .thesis-card-desc {
-    font-size: 0.76rem;
+    font-size: 0.71rem;
     color: var(--mut);
-    line-height: 1.4;
+    line-height: 1.32;
 }
 
 .empty-hint {
-    display: inline-block; color: var(--acc-dark); font-size: 0.82rem;
-    background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px;
-    padding: 0.55rem 1rem; line-height: 1.5;
+    display: inline-block; color: var(--acc-dark); font-size: 0.77rem;
+    background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 9px;
+    padding: 0.42rem 0.85rem; line-height: 1.45;
 }
-html.theme-dark .empty-hint {
+html.theme-dark .empty-hint, gradio-app.theme-dark .empty-hint {
     background: #0d3326 !important; color: #a7f3d0 !important; border-color: #1f5c4a !important;
 }
 
-.details-toggle-btn button,
-button.details-toggle-btn {
-    border: 1.5px solid var(--acc) !important;
-    color: var(--acc-dark) !important;
-    background: #ffffff !important;
-    font-weight: 700 !important;
-}
-.details-toggle-btn button:hover,
-button.details-toggle-btn:hover {
-    background: #ecfdf5 !important;
-}
-html.theme-dark .details-toggle-btn button,
-html.theme-dark button.details-toggle-btn {
-    background: transparent !important;
-    color: #34d399 !important;
-    border-color: #10b981 !important;
-}
-html.theme-dark .details-toggle-btn button:hover,
-html.theme-dark button.details-toggle-btn:hover {
-    background: rgba(16, 185, 129, 0.14) !important;
-}
-.tech-controls-box {
-    margin-top: 0.45rem !important;
-    padding-top: 0.75rem !important;
-    border-top: 1px solid var(--bdr) !important;
-}
-.tech-banner {
-    font-family: 'Space Mono', monospace;
-    font-size: 0.72rem;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-    color: var(--acc-dark);
-    font-weight: 700;
-    margin: 0.25rem 0 0.35rem;
-}
-
-/* Selected model status panel */
+/* Selected model status panel (multi-model mode) */
 .model-status {
-    margin:0.45rem 0 0.85rem;
-    padding:0.95rem 1rem;
+    margin:0.3rem 0 0.65rem;
+    padding:0.75rem 0.85rem;
     border:1px solid var(--bdr);
-    background:linear-gradient(180deg,var(--card),var(--bg));
-    border-radius:14px;
-    font-family:'Space Mono',monospace;
-    font-size:0.86rem;
-    line-height:1.8;
-    box-shadow:0 6px 20px rgba(4, 120, 87, 0.06);
+    background:var(--card);
+    border-radius:12px;
+    font-family:'AnthropicMono',monospace !important;
+    font-size:0.8rem;
+    line-height:1.65;
 }
-.model-status .best-line { color:#047857; font-weight:800; font-size:0.9rem; margin-bottom:0.25rem; }
+.model-status .best-line { color:#047857; font-weight:800; font-size:0.84rem; margin-bottom:0.2rem; }
 .model-status .selected-line {
-    color:#0f2922 !important; font-weight:800; font-size:0.9rem;
+    color:#0f2922 !important; font-weight:800; font-size:0.82rem;
     background:#ecfdf5; border:1px solid #6ee7b7;
-    border-radius:8px; padding:0.35rem 0.5rem; margin:0.25rem 0;
+    border-radius:8px; padding:0.3rem 0.45rem; margin:0.2rem 0;
 }
-.model-status .note-line { color:var(--mut) !important; font-size:0.78rem; line-height:1.65; }
-html.theme-dark .model-status .best-line { color:#34d399 !important; }
-html.theme-dark .model-status .selected-line { color:#e6f4ef !important; background:#0d3326 !important; border-color:#10b981 !important; }
+.model-status .note-line { color:var(--mut) !important; font-size:0.74rem; line-height:1.55; }
+html.theme-dark .model-status .best-line, gradio-app.theme-dark .model-status .best-line { color:#34d399 !important; }
+html.theme-dark .model-status .selected-line, gradio-app.theme-dark .model-status .selected-line { color:#e6f4ef !important; background:#0d3326 !important; border-color:#10b981 !important; }
 
 /* ── Fix 3: Hide empty/broken plot placeholder images ── */
 .gr-plot img,
@@ -1417,11 +1704,11 @@ html.theme-dark .model-status .selected-line { color:#e6f4ef !important; backgro
     gap: 0.05rem !important;
     line-height: 1.3 !important;
     word-break: break-word !important;
-    font-size: 0.95rem !important;
+    font-size: 0.94rem !important;
 }
 .metric-box strong small {
     color: var(--mut) !important;
-    font-size: 0.78rem !important;
+    font-size: 0.76rem !important;
     font-weight: 400 !important;
 }
 
@@ -1435,14 +1722,14 @@ html.theme-dark .model-status .selected-line { color:#e6f4ef !important; backgro
 }
 
 /* Result sections */
-.results-column { gap:0.85rem !important; }
+.results-column { gap:0.7rem !important; }
 .result-section {
     border:1px solid var(--bdr) !important;
     border-radius:14px !important;
     overflow:hidden !important;
     background:var(--card) !important;
-    box-shadow:0 8px 26px rgba(4, 120, 87, 0.06) !important;
-    margin-bottom:0.75rem !important;
+    box-shadow:var(--card-shadow) !important;
+    margin-bottom:0.55rem !important;
 }
 .result-section > div:first-child,
 .result-section summary,
@@ -1451,10 +1738,9 @@ html.theme-dark .model-status .selected-line { color:#e6f4ef !important; backgro
     color:var(--wht) !important;
     font-weight:800 !important;
 }
-html.theme-dark .result-section {
+html.theme-dark .result-section, gradio-app.theme-dark .result-section {
     background:#0d1f1b !important;
     border-color:#1f4339 !important;
-    box-shadow:0 10px 28px rgba(0,0,0,0.28) !important;
 }
 
 /* ══════════════════════
@@ -1507,7 +1793,7 @@ html, body {
     overflow-x: auto !important;
 }
 button, .gr-button {
-    min-height: 44px !important;
+    min-height: 40px !important;
     touch-action: manipulation !important;
 }
 [role="tablist"],
@@ -1526,7 +1812,7 @@ button, .gr-button {
 
 /* ── Tablet (≤960px) ── */
 @media (max-width: 960px) {
-    .gradio-container { padding: 0.65rem !important; }
+    .gradio-container { padding: 0.6rem !important; }
     .gradio-container .gradio-row,
     .gradio-container [class*="row"] {
         flex-direction: column !important;
@@ -1541,36 +1827,29 @@ button, .gr-button {
         min-width: 0 !important;
     }
     .app-header {
-        padding: 3rem 0.75rem 0.95rem !important;
+        flex-direction: column !important;
         text-align: center !important;
+        padding: 0.9rem 0.75rem !important;
+        gap: 0.55rem !important;
     }
+    .header-left { flex-direction: column !important; gap: 0.35rem !important; }
+    .header-text { text-align: center !important; }
+    .header-right { flex-direction: column !important; gap: 0.45rem !important; }
     .med-emblem { width: 34px !important; height: 34px !important; }
-    .app-title {
-        font-size: clamp(1.2rem, 5.2vw, 1.8rem) !important;
-        text-align: center !important;
-    }
-    .app-sub {
-        font-size: clamp(0.5rem, 2.3vw, 0.7rem) !important;
-        letter-spacing: 1.6px !important;
-    }
+    .app-title { font-size: clamp(1.18rem, 5vw, 1.55rem) !important; }
+    .app-sub { font-size: clamp(0.54rem, 2.2vw, 0.68rem) !important; letter-spacing: 1.3px !important; }
     .tag-row { justify-content: center !important; }
     .tag { font-size: 0.58rem !important; padding: 0.16rem 0.48rem !important; }
 
-    #theme-toggle {
-        top: 0.55rem !important;
-        right: 0.55rem !important;
-        padding: 0.3rem 0.6rem !important;
-        font-size: 0.64rem !important;
-    }
-    .results-column { width: 100% !important; gap: 0.9rem !important; }
-    .result-section { width: 100% !important; margin: 0 0 0.75rem !important; }
+    .results-column { width: 100% !important; gap: 0.8rem !important; }
+    .result-section { width: 100% !important; margin: 0 0 0.65rem !important; }
     .result-section .gr-plot,
     .result-section .plot-container { min-height: 200px !important; }
 
-    .report-card { padding: 0.8rem !important; font-size: 0.86rem !important; }
+    .report-card { padding: 0.75rem !important; font-size: 0.85rem !important; }
     .report-title { font-size: 1.15rem !important; }
     .metric-grid { grid-template-columns: 1fr 1fr !important; gap: 0.5rem !important; }
-    .metric-box { padding: 0.65rem 0.75rem !important; }
+    .metric-box { padding: 0.6rem 0.7rem !important; }
     .metric-box strong { font-size: 0.88rem !important; }
     .prob-row {
         grid-template-columns: 110px 1fr 65px !important;
@@ -1580,27 +1859,24 @@ button, .gr-button {
     .prob-name { font-size: 0.75rem !important; }
     .mtable { min-width: 520px !important; font-size: 0.68rem !important; }
     .mtable th, .mtable td { padding: 0.32rem 0.5rem !important; }
-    [data-testid="image"], .upload-container { min-height: 200px !important; }
     .gr-dropdown, .gr-dropdown * { font-size: 0.9rem !important; }
     .gradio-container .prose,
-    .gradio-container .markdown { font-size: 0.87rem !important; }
+    .gradio-container .markdown { font-size: 0.86rem !important; }
 }
 
 /* ── Mobile (≤580px) ── */
 @media (max-width: 580px) {
     .gradio-container { padding: 0.45rem !important; }
-    .app-header { padding-top: 3.3rem !important; }
-    .header-brand-row { gap: 0.45rem !important; }
-    .app-title { font-size: clamp(1.2rem, 6.8vw, 1.65rem) !important; }
-    .app-sub { letter-spacing: 1.2px !important; }
-    .thesis-gallery { grid-template-columns: 1fr !important; max-width: 300px; }
+    .app-title { font-size: clamp(1.15rem, 6.2vw, 1.45rem) !important; }
+    .app-sub { letter-spacing: 1px !important; }
+    .thesis-gallery { grid-template-columns: 1fr !important; max-width: 260px !important; }
+    .thesis-media { max-height: 200px !important; }
     .prob-row { grid-template-columns: 1fr !important; gap: 0.3rem !important; }
     .prob-value { text-align: left !important; }
     .prob-track { height: 12px !important; }
     .metric-grid { grid-template-columns: 1fr !important; }
     .report-title { font-size: 1rem !important; }
     .status-dot { width: 16px !important; height: 16px !important; }
-    [data-testid="image"], .upload-container { min-height: 175px !important; }
     .result-section .gr-plot,
     .result-section .plot-container { min-height: 175px !important; }
     .best-note { font-size: 0.62rem !important; }
@@ -1620,8 +1896,7 @@ _ENSEMBLE_CSV_NAME = "Weighted Average Ensemble"  # row name chest_xray_detectio
 
 HEADER_HTML = """
 <div class="app-header">
-    <button id="theme-toggle">🌙 Dark</button>
-    <div class="header-brand-row">
+    <div class="header-left">
         <svg class="med-emblem" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <rect x="2" y="2" width="60" height="60" rx="16" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="2"/>
             <path d="M32 14v18" stroke="#047857" stroke-width="3" stroke-linecap="round"/>
@@ -1632,29 +1907,51 @@ HEADER_HTML = """
             <circle cx="49" cy="15" r="8" fill="#059669"/>
             <path d="M49 11.5v7M45.5 15h7" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
         </svg>
-        <div class="app-title">Chest X-Ray Disease Detection</div>
+        <div class="header-text">
+            <div class="app-title">Chest X-Ray Disease Detection</div>
+            <div class="app-sub">
+                AI-Assisted Clinical Screening &middot; Deep Learning
+                <svg class="ecg-inline" viewBox="0 0 42 14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <path d="M1 7 H11 L15 2 L20 12 L25 4 L29 7 H41" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </div>
+        </div>
     </div>
-    <div class="app-sub">AI-Assisted Clinical Screening &middot; Deep Learning</div>
-    <div class="ecg-divider" aria-hidden="true">
-        <svg viewBox="0 0 220 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M0 10 H72 L80 10 L86 3 L93 17 L100 6 L106 10 H118 L124 10 L130 4 L137 16 L143 10 H220"
-                  stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-    </div>
-    <div class="tag-row">
-        <span class="tag t-c">COVID-19</span>
-        <span class="tag t-n">NORMAL</span>
-        <span class="tag t-p">PNEUMONIA</span>
-        <span class="tag t-t">TUBERCULOSIS</span>
+    <div class="header-right">
+        <div class="tag-row">
+            <span class="tag t-c">COVID-19</span>
+            <span class="tag t-n">NORMAL</span>
+            <span class="tag t-p">PNEUMONIA</span>
+            <span class="tag t-t">TUBERCULOSIS</span>
+        </div>
+        <button id="theme-toggle">🌙 Dark</button>
     </div>
 </div>
 """
 
 MODEL_LABEL_HTML = f"""
 <div class="best-note">
-    {"ACTIVE MODEL" if len(LOADED_MODELS) == 1 else "SELECT MODEL"}
+    <span class="active-dot"></span> {"ACTIVE MODEL" if len(LOADED_MODELS) == 1 else "SELECT MODEL"}
 </div>
 """
+
+
+def _active_model_badge_html(model_key):
+    base = _DISPLAY_NAME.get(model_key, model_key)
+    score = MODEL_SCORE.get(model_key)
+    score_pill = f'<span class="model-score-pill">{score * 100:.1f}% Macro-F1</span>' if score is not None else ""
+    return f"""
+    <div class="active-model-card">
+        <div class="active-model-top">
+            <span class="active-dot"></span>
+            <span class="active-model-label">ACTIVE MODEL</span>
+        </div>
+        <div class="active-model-row">
+            <span class="active-model-name">{base}</span>
+            {score_pill}
+        </div>
+    </div>
+    """
 
 
 def _metrics_table_rows():
@@ -1757,8 +2054,8 @@ def model_status_html(model_key):
 medical_theme = gr.themes.Base(
     primary_hue=gr.themes.colors.emerald,
     neutral_hue=gr.themes.colors.slate,
-    font=[gr.themes.GoogleFont("DM Sans"), "sans-serif"],
-    font_mono=[gr.themes.GoogleFont("Space Mono"), "monospace"],
+    font=["AnthropicSans", "sans-serif"],
+    font_mono=["AnthropicMono", "monospace"],
 ).set(
     body_background_fill="#f4faf7",
     body_background_fill_dark="#f4faf7",
@@ -2242,8 +2539,18 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
 
         # ── LEFT (Simple Normal-User Controls + On-Demand Technical Details) ──
         with gr.Column(scale=1, min_width=0, elem_classes=["left-panel"]):
-            image_input = gr.Image(type="pil", label="Upload Chest X-Ray", height=280)
-            run_btn = gr.Button("🔍  Analyze X-Ray", variant="primary", size="lg")
+            image_input = gr.Image(
+                type="pil",
+                label="Upload Chest X-Ray",
+                height=215,
+                elem_classes=["xray-upload-box"],
+            )
+            run_btn = gr.Button(
+                "🔍  Analyze X-Ray",
+                variant="primary",
+                size="lg",
+                elem_classes=["primary-run-btn"],
+            )
             details_btn = gr.Button(
                 "🔬  Technical Details (How It Works)",
                 size="sm",
@@ -2254,9 +2561,12 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
 
             # Hidden by default — revealed when the user clicks "Technical Details"
             with gr.Column(visible=False, elem_classes=["tech-controls-box"]) as tech_controls:
-                gr.HTML(MODEL_LABEL_HTML)
-                if not _single_model_mode:
+                if _single_model_mode:
+                    gr.HTML(_active_model_badge_html(_DEFAULT_MODEL_CHOICE))
+                else:
+                    gr.HTML(MODEL_LABEL_HTML)
                     model_status = gr.HTML(model_status_html(_DEFAULT_MODEL_CHOICE))
+
                 model_select = gr.Dropdown(
                     choices=MODEL_CHOICES,
                     value=_DEFAULT_MODEL_CHOICE,
@@ -2264,6 +2574,7 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
                     allow_custom_value=False,
                     filterable=False,
                     interactive=not _single_model_mode,
+                    visible=not _single_model_mode,
                     elem_classes=["locked-dropdown"] if _single_model_mode else [],
                 )
                 if not _single_model_mode:
@@ -2276,16 +2587,37 @@ with gr.Blocks(title="Chest X-Ray Detection") as demo:
                 enable_cam = gr.Checkbox(
                     label="🔥 Show Grad-CAM++ heatmap (XAI)",
                     value=False,
+                    elem_classes=["xai-toggle-box"],
                 )
 
-                with gr.Row():
-                    cmp_btn = gr.Button("🔬  Grad-CAM vs ++", size="sm")
+                with gr.Row(elem_classes=["tool-btn-row"]):
+                    cmp_btn = gr.Button(
+                        "🔬  Grad-CAM vs ++",
+                        size="sm",
+                        elem_classes=["tool-btn"],
+                    )
                     if _SEG_LINK_ON:
-                        seg_btn = gr.Button("🫁  Lung Segmentation ↗", size="sm", link=SEG_SERVER_URL, link_target="_blank")
+                        seg_btn = gr.Button(
+                            "🫁  Lung Segmentation ↗",
+                            size="sm",
+                            link=SEG_SERVER_URL,
+                            link_target="_blank",
+                            elem_classes=["tool-btn"],
+                        )
                     else:
-                        seg_btn = gr.Button("🫁  Lung Segmentation", size="sm")
+                        seg_btn = gr.Button(
+                            "🫁  Lung Segmentation",
+                            size="sm",
+                            elem_classes=["tool-btn"],
+                        )
                 if _MAIN_LINK_ON:
-                    gr.Button("🧠 All 7 models (with ViT) ↗", size="sm", link=MAIN_SERVER_URL, link_target="_blank")
+                    gr.Button(
+                        "🧠 All 7 models (with ViT) ↗",
+                        size="sm",
+                        link=MAIN_SERVER_URL,
+                        link_target="_blank",
+                        elem_classes=["tool-btn"],
+                    )
 
         # ── RIGHT (Primary Report First; Technical Panels Hidden Until Requested) ──
         with gr.Column(scale=2, min_width=0, elem_classes=["results-column"]):

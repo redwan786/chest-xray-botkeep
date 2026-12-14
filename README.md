@@ -56,7 +56,8 @@ All architectures were evaluated using **Macro-F1** as the primary selection met
 ```text
 chest-xray-botkeep/
 ├── app.py                     # Gradio web UI, inference pipeline & Botkeep bootstrap
-├── assets/                    # Thesis clinical visual previews (X-ray, lung mask, Grad-CAM++)
+├── assets/                    # Thesis clinical visual previews & bundled Anthropic fonts
+│   └── fonts/                 # Self-hosted AnthropicSans / Serif / Mono (WOFF2 + TTF)
 ├── requirements.txt           # Minimal panel placeholder (real deps install to ./pylibs)
 ├── requirements-app.txt       # Full CPU PyTorch, timm, Gradio, and Grad-CAM dependencies
 ├── model_url.txt              # Base remote checkpoint URL (optional; can use env vars)
