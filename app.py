@@ -1351,7 +1351,7 @@ body, gradio-app, .gradio-container, .main {
 /* Strip Gradio wrapper padding/border around HEADER_HTML so Header matches card width 1:1 */
 .header-host,
 .header-host.block,
-.header-host > div,
+.header-host > div:not(#pull-lamp-switch),
 .header-host .html-container,
 .header-host .prose {
     padding: 0 !important;
@@ -1495,7 +1495,7 @@ input[role="combobox"] {
     align-items: center;
     column-gap: 0.72rem;
     row-gap: 0.12rem;
-    padding: 0.72rem 3.4rem 0.72rem 1.05rem;
+    padding: 0.72rem 4.1rem 0.72rem 1.05rem;
     background: linear-gradient(135deg, #ffffff 0%, #edf9f3 55%, #ffffff 100%);
     border: 1px solid var(--bdr);
     border-left: 4px solid #059669;
@@ -1592,115 +1592,194 @@ html.theme-dark .t-a, gradio-app.theme-dark .t-a { background:#0d3326 !important
     box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.25);
 }
 
-/* ── Interactive Hanging Pull-Cord Lamp Theme Switch ── */
-.pull-lamp-wrap {
+/* ── Interactive Hanging Pull-Cord Lamp Theme Switch (Strict Hitbox + Real ON/OFF Bulb Effect) ── */
+html body #pull-lamp-switch.pull-lamp-wrap {
     position: fixed !important;
     top: 0 !important;
-    right: 22px !important;
+    right: 26px !important;
+    left: auto !important;
     z-index: 9999 !important;
-    width: 44px !important;
+    width: 36px !important;
+    min-width: 36px !important;
+    max-width: 36px !important;
+    margin: 0 !important;
+    padding: 0 !important;
     display: flex !important;
     flex-direction: column !important;
     align-items: center !important;
-    cursor: grab !important;
+    pointer-events: none !important;
     user-select: none !important;
     -webkit-user-select: none !important;
-    touch-action: none !important;
     transform-origin: top center !important;
     transition: transform 0.55s cubic-bezier(0.22, 1.4, 0.36, 1) !important;
 }
-.pull-lamp-wrap.is-dragging {
-    cursor: grabbing !important;
+html body #pull-lamp-switch.pull-lamp-wrap.is-dragging {
     transition: none !important;
 }
 @keyframes lampSway {
     0%, 100% { transform: rotate(0deg); }
-    30%      { transform: rotate(1.3deg); }
-    70%      { transform: rotate(-1.3deg); }
+    30%      { transform: rotate(1.1deg); }
+    70%      { transform: rotate(-1.1deg); }
 }
-.pull-lamp-wrap:not(.is-dragging):not(.is-snapping) {
+html body #pull-lamp-switch.pull-lamp-wrap:not(.is-dragging):not(.is-snapping) {
     animation: lampSway 5.5s ease-in-out infinite;
+}
+/* Only the actual cord + bulb hit zone receives clicks/drags — never the header area! */
+.pull-lamp-hit {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    padding: 0 7px 6px !important;
+    pointer-events: auto !important;
+    cursor: grab !important;
+    touch-action: none !important;
+    position: relative !important;
+}
+#pull-lamp-switch.is-dragging .pull-lamp-hit {
+    cursor: grabbing !important;
 }
 .pull-lamp-cap {
     width: 12px;
     height: 5px;
     border-radius: 0 0 4px 4px;
     background: #047857;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 html.theme-dark .pull-lamp-cap {
-    background: #34d399;
+    background: #2f705c;
 }
 .pull-lamp-cord {
     width: 2.5px;
-    height: var(--cord-len, 56px);
+    height: var(--cord-len, 36px);
     background: linear-gradient(180deg, #64748b 0%, #cbd5e1 65%, #94a3b8 100%);
     border-radius: 2px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
     transition: height 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.pull-lamp-wrap.is-dragging .pull-lamp-cord {
+#pull-lamp-switch.is-dragging .pull-lamp-cord {
     transition: none !important;
 }
 html.theme-dark .pull-lamp-cord {
-    background: linear-gradient(180deg, #94a3b8 0%, #e2e8f0 70%, #cbd5e1 100%);
+    background: linear-gradient(180deg, #64748b 0%, #94a3b8 70%, #64748b 100%);
 }
 .pull-lamp-socket {
-    width: 8px;
+    width: 9px;
     height: 5px;
     border-radius: 2px 2px 1px 1px;
     background: #475569;
     margin-top: -1px;
+    z-index: 2;
 }
 html.theme-dark .pull-lamp-socket {
-    background: #94a3b8;
+    background: #64748b;
 }
-/* Teardrop glowing bulb knob (matches user's reference pull-cord light) */
+
+/* Warm downward light-beam aura (VISIBLE when Light/ON, OFF when Dark/OFF) */
+.pull-lamp-glow {
+    position: absolute;
+    bottom: -18px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 78px;
+    height: 78px;
+    border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(circle, rgba(250, 204, 21, 0.48) 0%, rgba(253, 224, 71, 0.20) 42%, rgba(253, 224, 71, 0) 72%);
+    opacity: 1;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+    z-index: 0;
+}
+html.theme-dark .pull-lamp-glow {
+    opacity: 0 !important;
+    transform: translateX(-50%) scale(0.55);
+}
+
+/* Teardrop Bulb: Light Mode = BRIGHTLY LIT ON; Dark Mode = UNLIT SMOKED GLASS OFF */
 .pull-lamp-bulb {
-    width: 17px;
-    height: 21px;
+    width: 18px;
+    height: 22px;
     margin-top: -1px;
     border-radius: 44% 44% 50% 50% / 58% 58% 42% 42%;
     position: relative;
-    transition: background 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease, border-color 0.25s ease;
-    /* Light Mode = Bulb ON (bright warm golden glow) */
-    background: radial-gradient(circle at 42% 38%, #fef9c3 0%, #fde047 45%, #f59e0b 95%);
-    border: 1px solid #d97706;
+    z-index: 2;
+    transition: background 0.28s ease, box-shadow 0.28s ease, transform 0.2s ease, border-color 0.28s ease;
+    /* LIGHT MODE -> LAMP ON */
+    background: radial-gradient(circle at 46% 42%, #ffffff 0%, #fef08a 34%, #facc15 68%, #d97706 100%);
+    border: 1.2px solid #d97706;
     box-shadow:
-        0 0 10px 3px rgba(250, 204, 21, 0.72),
-        0 0 22px 6px rgba(245, 158, 11, 0.36);
+        0 0 10px 3px rgba(250, 204, 21, 0.85),
+        0 0 24px 8px rgba(245, 158, 11, 0.42),
+        inset 0 -2px 4px rgba(217, 119, 6, 0.45);
 }
-.pull-lamp-bulb::after {
+/* Glass specular highlight */
+.pull-lamp-bulb::before {
     content: "";
     position: absolute;
     top: 4px;
     left: 4px;
     width: 4px;
-    height: 6px;
+    height: 7px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.78);
+    background: rgba(255, 255, 255, 0.88);
     transform: rotate(-18deg);
+    transition: opacity 0.25s ease;
 }
-/* Dark Mode = Warm filament night-bulb (clearly visible against dark background, switches to Light when pulled!) */
+/* Tiny filament loop inside bulb */
+.pull-lamp-bulb::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 5px;
+    height: 7px;
+    border: 1.3px solid rgba(255, 255, 255, 0.95);
+    border-top: none;
+    border-radius: 0 0 4px 4px;
+    transition: border-color 0.25s ease, opacity 0.25s ease;
+}
+
+/* DARK MODE -> LAMP OFF (unlit dark smoked glass bulb, zero yellow glow) */
 html.theme-dark .pull-lamp-bulb {
-    background: radial-gradient(circle at 45% 45%, #fde68a 0%, #f59e0b 48%, #78350f 96%);
-    border: 1px solid #fbbf24;
+    background: radial-gradient(circle at 38% 34%, #475569 0%, #273444 48%, #111827 100%) !important;
+    border: 1.2px solid #64748b !important;
     box-shadow:
-        0 0 12px 3px rgba(251, 191, 36, 0.58),
-        0 0 26px 7px rgba(245, 158, 11, 0.26);
+        0 2px 6px rgba(0, 0, 0, 0.65),
+        inset 0 1px 2px rgba(226, 232, 240, 0.22) !important;
 }
-.pull-lamp-wrap:hover .pull-lamp-bulb {
-    transform: scale(1.08);
+html.theme-dark .pull-lamp-bulb::before {
+    background: rgba(203, 213, 225, 0.35);
 }
-.pull-lamp-wrap.is-primed .pull-lamp-bulb {
+html.theme-dark .pull-lamp-bulb::after {
+    border-color: rgba(148, 163, 184, 0.45);
+}
+
+/* Hover feedback */
+.pull-lamp-hit:hover .pull-lamp-bulb {
+    transform: scale(1.09);
+}
+html.theme-dark .pull-lamp-hit:hover .pull-lamp-bulb {
+    border-color: #94a3b8 !important;
+    box-shadow:
+        0 0 10px 2px rgba(148, 163, 184, 0.28),
+        0 2px 6px rgba(0, 0, 0, 0.65) !important;
+}
+
+/* Primed feedback (pulled past threshold — about to click ON or OFF!) */
+#pull-lamp-switch.is-primed .pull-lamp-bulb {
     transform: scale(1.16);
-    box-shadow:
-        0 0 16px 5px rgba(250, 204, 21, 0.92),
-        0 0 30px 10px rgba(16, 185, 129, 0.45);
+    opacity: 0.78;
 }
+html.theme-dark #pull-lamp-switch.is-primed .pull-lamp-bulb {
+    opacity: 1 !important;
+    background: radial-gradient(circle at 46% 42%, #fef9c3 0%, #fbbf24 50%, #92400e 100%) !important;
+    border-color: #fbbf24 !important;
+    box-shadow: 0 0 14px 4px rgba(251, 191, 36, 0.65) !important;
+}
+
 .pull-lamp-tip {
-    margin-top: 5px;
-    padding: 0.14rem 0.42rem;
+    margin-top: 2px;
+    padding: 0.12rem 0.42rem;
     border-radius: 6px;
     background: var(--card);
     color: var(--acc-dark);
@@ -1708,7 +1787,7 @@ html.theme-dark .pull-lamp-bulb {
     font-family: 'AnthropicMono', monospace !important;
     font-size: 0.56rem;
     font-weight: 700;
-    letter-spacing: 0.6px;
+    letter-spacing: 0.5px;
     text-transform: uppercase;
     white-space: nowrap;
     opacity: 0;
@@ -1717,8 +1796,8 @@ html.theme-dark .pull-lamp-bulb {
     pointer-events: none;
     box-shadow: var(--btn-shadow);
 }
-.pull-lamp-wrap:hover .pull-lamp-tip,
-.pull-lamp-wrap.is-dragging .pull-lamp-tip {
+.pull-lamp-hit:hover + .pull-lamp-tip,
+#pull-lamp-switch.is-dragging .pull-lamp-tip {
     opacity: 1;
     transform: translateY(0);
 }
@@ -2585,9 +2664,9 @@ button, .gr-button {
         justify-content: space-between !important;
     }
     .ecg-inline { width: 30px !important; height: 11px !important; }
-    .pull-lamp-wrap {
+    html body #pull-lamp-switch.pull-lamp-wrap {
         right: 12px !important;
-        --cord-len: 46px;
+        --cord-len: 34px;
     }
     .tag-row {
         display: flex !important;
@@ -2688,9 +2767,9 @@ button, .gr-button {
         padding-top: 0.25rem !important;
     }
     .ecg-inline { width: 24px !important; height: 9px !important; }
-    .pull-lamp-wrap {
+    html body #pull-lamp-switch.pull-lamp-wrap {
         right: 8px !important;
-        --cord-len: 42px;
+        --cord-len: 30px;
     }
     .tag-row { gap: 0.24rem !important; }
     .tag {
@@ -2797,12 +2876,15 @@ _DISPLAY_NAME = {
 _ENSEMBLE_CSV_NAME = "Weighted Average Ensemble"  # row name chest_xray_detection.py writes
 
 HEADER_HTML = """
-<div id="pull-lamp-switch" class="pull-lamp-wrap" role="button" tabindex="0" aria-label="Pull cord to switch Light or Dark theme" title="Pull cord down (or click) to toggle theme">
-    <div class="pull-lamp-cap"></div>
-    <div class="pull-lamp-cord" id="pull-lamp-cord"></div>
-    <div class="pull-lamp-socket"></div>
-    <div class="pull-lamp-bulb" id="pull-lamp-bulb"></div>
-    <div class="pull-lamp-tip" id="pull-lamp-tip">Pull</div>
+<div id="pull-lamp-switch" class="pull-lamp-wrap">
+    <div id="pull-lamp-hit" class="pull-lamp-hit" role="button" tabindex="0" aria-label="Pull cord to switch Light or Dark theme" title="Pull bulb down (or click) to switch Light / Dark">
+        <div class="pull-lamp-cap"></div>
+        <div class="pull-lamp-cord" id="pull-lamp-cord"></div>
+        <div class="pull-lamp-socket"></div>
+        <div class="pull-lamp-glow" aria-hidden="true"></div>
+        <div class="pull-lamp-bulb" id="pull-lamp-bulb"></div>
+    </div>
+    <div class="pull-lamp-tip" id="pull-lamp-tip">Dark</div>
 </div>
 <div class="app-header">
     <svg class="med-emblem" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -3010,7 +3092,7 @@ INIT_JS = """
             app.classList.toggle('dark', isDark);
         }
         const tip = document.getElementById('pull-lamp-tip');
-        if (tip) tip.textContent = isDark ? '☀️ Light' : '🌙 Dark';
+        if (tip) tip.textContent = isDark ? 'Turn ON' : 'Turn OFF';
         try { localStorage.setItem('cxr-theme-medical', isDark ? 'dark' : 'light'); } catch (_) {}
     };
 
@@ -3037,7 +3119,7 @@ INIT_JS = """
             if (shouldToggle) applyTheme(!document.documentElement.classList.contains('theme-dark'));
             return;
         }
-        const baseLen = window.innerWidth <= 580 ? 42 : (window.innerWidth <= 960 ? 46 : 56);
+        const baseLen = window.innerWidth <= 580 ? 30 : (window.innerWidth <= 960 ? 34 : 36);
         lamp.classList.remove('is-dragging', 'is-primed');
         lamp.classList.add('is-snapping');
         cord.style.height = (baseLen + 22) + 'px';
@@ -3060,10 +3142,12 @@ INIT_JS = """
         let dragState = null;
 
         document.addEventListener('pointerdown', (e) => {
-            const lamp = e.target && e.target.closest ? e.target.closest('#pull-lamp-switch') : null;
+            const hit = e.target && e.target.closest ? e.target.closest('#pull-lamp-hit') : null;
+            if (!hit) return;
+            const lamp = document.getElementById('pull-lamp-switch');
             if (!lamp) return;
             e.preventDefault();
-            const baseLen = window.innerWidth <= 580 ? 42 : (window.innerWidth <= 960 ? 46 : 56);
+            const baseLen = window.innerWidth <= 580 ? 30 : (window.innerWidth <= 960 ? 34 : 36);
             dragState = {
                 pointerId: e.pointerId,
                 startX: e.clientX,
@@ -3115,7 +3199,7 @@ INIT_JS = """
 
         /* Keyboard accessibility (Enter / Space) + Technical Details click */
         document.addEventListener('keydown', (e) => {
-            if (e.target && e.target.id === 'pull-lamp-switch' && (e.key === 'Enter' || e.key === ' ')) {
+            if (e.target && e.target.id === 'pull-lamp-hit' && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
                 snapPullCord(true);
             }
