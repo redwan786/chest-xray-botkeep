@@ -1,6 +1,12 @@
 import os
 import sys
 
+# Limit OpenMP/BLAS threads so PyTorch doesn't thrash on shared CPU containers (Botkeep/Pterodactyl)
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("MKL_NUM_THREADS", "2")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "2")
+
 # =============================================================================
 # SERVER ROLE  -  the ONLY block that differs between the two Botkeep servers
 #
@@ -212,6 +218,11 @@ _install_psp_cache()
 
 import numpy as np
 import torch
+try:
+    torch.set_num_threads(min(2, os.cpu_count() or 2))
+    torch.set_num_interop_threads(1)
+except Exception:
+    pass
 import gradio as gr
 if hasattr(gr, "set_static_paths"):
     try:
@@ -402,12 +413,22 @@ for mkey in MODEL_REGISTRY:
             os.remove(path)
         gc.collect()
 print(f"Ready: {len(LOADED_MODELS)} model(s) on {DEVICE}")
+if LOADED_MODELS:
+    try:
+        _dummy = torch.zeros(1, 3, 224, 224, device=DEVICE)
+        with torch.inference_mode():
+            for _mk, _mm in LOADED_MODELS.items():
+                _mm(_dummy)
+        del _dummy
+        print("Model warmup complete.", flush=True)
+    except Exception as _we:
+        print(f"Model warmup note: {_we}", flush=True)
 
 ENSEMBLE_WEIGHTS = _load_ensemble_weights(list(LOADED_MODELS.keys())) if LOADED_MODELS else {}
 
 # ── INFERENCE ────────────────────────────────────────────────
 def predict_single(model, inp):
-    with torch.no_grad():
+    with torch.inference_mode():
         probs = torch.softmax(model(inp), 1)[0].cpu().numpy()
     return int(np.argmax(probs)), probs
 
@@ -543,10 +564,185 @@ _CLASS_SUMMARY = {
 }
 
 
-def run_inference(image, model_choice, enable_cam=False, tech_open=False):
+_EMPTY_PROB_HTML = '<div class="viz-empty">Upload a chest X-ray image to view class probability charts.</div>'
+_EMPTY_BREAKDOWN_HTML = '<div class="viz-empty">Upload a chest X-ray image to view score cards and radar breakdown.</div>'
+
+
+def _html_prob(probs, model_name):
+    """Instant (<1ms) inline HTML/SVG Bar + Donut chart — zero Matplotlib overhead, native Light/Dark support."""
+    import math, html as _html
+    display_name = _DISPLAY_NAME.get(model_name, model_name)
+    probs = np.asarray(probs, dtype=float)
+    best_idx = int(np.argmax(probs))
+
+    bars_html = []
+    for i, (cn, p) in enumerate(zip(CLASS_NAMES, probs)):
+        pct = float(p) * 100.0
+        col = CLASS_COLORS.get(cn, '#059669')
+        is_best = (i == best_idx)
+        bars_html.append(
+            f'<div class="viz-bar-row {"is-best" if is_best else ""}">'
+            f'<div class="viz-bar-label"><span class="prob-dot" style="background:{col}"></span>{_html.escape(cn)}</div>'
+            f'<div class="viz-bar-track"><div class="viz-bar-fill" style="width:{max(pct, 0.8):.2f}%;background:{col}"></div></div>'
+            f'<div class="viz-bar-val">{pct:.1f}%</div>'
+            f'</div>'
+        )
+
+    r = 44.0
+    circ = 2.0 * math.pi * r
+    offset = 0.0
+    segs = []
+    legend_rows = []
+    for i, (cn, p) in enumerate(zip(CLASS_NAMES, probs)):
+        val = max(float(p), 0.0)
+        col = CLASS_COLORS.get(cn, '#059669')
+        seg_len = val * circ
+        if seg_len > 0.25:
+            segs.append(
+                f'<circle cx="64" cy="64" r="{r:.1f}" fill="none" stroke="{col}" '
+                f'stroke-width="18" stroke-dasharray="{seg_len:.2f} {circ:.2f}" '
+                f'stroke-dashoffset="{-offset:.2f}" />'
+            )
+        offset += seg_len
+        legend_rows.append(
+            f'<div class="viz-leg-item {"is-best" if i == best_idx else ""}">'
+            f'<span class="prob-dot" style="background:{col}"></span>'
+            f'<span class="viz-leg-name">{_html.escape(cn)}</span>'
+            f'<span class="viz-leg-val">{val*100:.1f}%</span>'
+            f'</div>'
+        )
+
+    best_name = CLASS_NAMES[best_idx]
+    best_pct = float(probs[best_idx]) * 100.0
+
+    donut_svg = (
+        '<svg viewBox="0 0 128 128" class="viz-donut-svg" aria-label="Probability Distribution">'
+        '<circle cx="64" cy="64" r="44" fill="none" stroke="var(--panel)" stroke-width="18" />'
+        f'<g transform="rotate(-90 64 64)">{"".join(segs)}</g>'
+        f'<text x="64" y="61" text-anchor="middle" class="viz-donut-pct">{best_pct:.1f}%</text>'
+        f'<text x="64" y="75" text-anchor="middle" class="viz-donut-lbl">{_html.escape(best_name)}</text>'
+        '</svg>'
+    )
+
+    return f"""
+    <div class="viz-grid-2">
+        <div class="viz-card">
+            <div class="viz-title">{_html.escape(display_name)} &mdash; Bar Chart</div>
+            <div class="viz-bars">{"".join(bars_html)}</div>
+        </div>
+        <div class="viz-card">
+            <div class="viz-title">{_html.escape(display_name)} &mdash; Distribution</div>
+            <div class="viz-donut-wrap">
+                {donut_svg}
+                <div class="viz-legend">{"".join(legend_rows)}</div>
+            </div>
+        </div>
+    </div>
+    """
+
+
+def _html_breakdown(per_model, single=False):
+    """Instant (<1ms) inline HTML/SVG Score Cards + Radar chart (or Ensemble table)."""
+    import math, html as _html
+    if not per_model:
+        return _EMPTY_BREAKDOWN_HTML
+
+    if single:
+        mkey = list(per_model.keys())[0]
+        mname = _DISPLAY_NAME.get(mkey, mkey)
+        probs = np.asarray(per_model[mkey], dtype=float)
+        best_idx = int(np.argmax(probs))
+
+        cards = []
+        for i, (cn, p) in enumerate(zip(CLASS_NAMES, probs)):
+            pct = float(p) * 100.0
+            col = CLASS_COLORS.get(cn, '#059669')
+            cards.append(
+                f'<div class="viz-sc-row {"is-best" if i == best_idx else ""}">'
+                f'<div class="viz-sc-bg" style="width:{max(pct, 2.0):.2f}%;background:{col}"></div>'
+                f'<span class="viz-sc-name">{_html.escape(cn)}</span>'
+                f'<span class="viz-sc-val">{pct:.1f}%</span>'
+                f'</div>'
+            )
+
+        cx, cy, max_r = 120.0, 92.0, 62.0
+        n = len(CLASS_NAMES)
+        angles = [(-math.pi / 2.0) + (2.0 * math.pi * i / n) for i in range(n)]
+
+        rings = []
+        for frac in (0.25, 0.5, 0.75, 1.0):
+            pts = " ".join(f"{cx + max_r*frac*math.cos(a):.1f},{cy + max_r*frac*math.sin(a):.1f}" for a in angles)
+            rings.append(f'<polygon points="{pts}" fill="none" stroke="var(--bdr)" stroke-width="1" />')
+
+        axes_svg = []
+        labels_svg = []
+        for a, cn in zip(angles, CLASS_NAMES):
+            x2 = cx + max_r * math.cos(a)
+            y2 = cy + max_r * math.sin(a)
+            axes_svg.append(f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="var(--bdr)" stroke-width="1" />')
+            lx = cx + (max_r + 16) * math.cos(a)
+            ly = cy + (max_r + 14) * math.sin(a)
+            anchor = "middle"
+            if math.cos(a) > 0.35:
+                anchor = "start"; lx = cx + (max_r + 9) * math.cos(a)
+            elif math.cos(a) < -0.35:
+                anchor = "end"; lx = cx + (max_r + 9) * math.cos(a)
+            labels_svg.append(f'<text x="{lx:.1f}" y="{ly + 3.5:.1f}" text-anchor="{anchor}" class="viz-radar-lbl">{_html.escape(cn)}</text>')
+
+        poly_pts = " ".join(
+            f"{cx + max_r*max(float(p), 0.04)*math.cos(a):.1f},{cy + max_r*max(float(p), 0.04)*math.sin(a):.1f}"
+            for a, p in zip(angles, probs)
+        )
+        dots = "".join(
+            f'<circle cx="{cx + max_r*max(float(p), 0.04)*math.cos(a):.1f}" '
+            f'cy="{cy + max_r*max(float(p), 0.04)*math.sin(a):.1f}" r="3.5" fill="var(--acc)" />'
+            for a, p in zip(angles, probs)
+        )
+
+        radar_svg = (
+            '<svg viewBox="0 0 240 184" class="viz-radar-svg" aria-label="Class Radar Chart">'
+            f'{"".join(rings)}{"".join(axes_svg)}'
+            f'<polygon points="{poly_pts}" fill="var(--acc)" fill-opacity="0.22" stroke="var(--acc)" stroke-width="2.2" />'
+            f'{dots}{"".join(labels_svg)}'
+            '</svg>'
+        )
+
+        return f"""
+        <div class="viz-grid-2">
+            <div class="viz-card">
+                <div class="viz-title">{_html.escape(mname)} &mdash; Score Cards</div>
+                <div class="viz-sc-list">{"".join(cards)}</div>
+            </div>
+            <div class="viz-card">
+                <div class="viz-title">{_html.escape(mname)} &mdash; Radar</div>
+                <div class="viz-radar-wrap">{radar_svg}</div>
+            </div>
+        </div>
+        """
+
+    head = "".join(f"<th>{_html.escape(c)}</th>" for c in CLASS_NAMES)
+    body_rows = []
+    for mk, mp in per_model.items():
+        mp = np.asarray(mp, dtype=float)
+        best_j = int(np.argmax(mp))
+        cells = []
+        for j, p in enumerate(mp):
+            pct = float(p) * 100.0
+            cls = "viz-hm-best" if j == best_j else ""
+            cells.append(f'<td class="{cls}">{pct:.1f}%</td>')
+        body_rows.append(f'<tr><td class="viz-hm-model">{_html.escape(_DISPLAY_NAME.get(mk, mk))}</td>{"".join(cells)}</tr>')
+    return f"""
+    <div class="viz-card" style="overflow-x:auto;">
+        <div class="viz-title">Ensemble &mdash; Per-Model Probability Breakdown</div>
+        <table class="mtable"><thead><tr><th>Model</th>{head}</tr></thead><tbody>{"".join(body_rows)}</tbody></table>
+    </div>
+    """
+
+
+def run_inference(image, model_choice, enable_cam=False):
     plt.close("all")
     if image is None:
-        return (None, None, _WELCOME_REPORT_HTML, None, None, None, None)
+        return (None, _EMPTY_PROB_HTML, _WELCOME_REPORT_HTML, _EMPTY_BREAKDOWN_HTML, None, None)
 
     img_rgb = image.convert("RGB")
     raw_np  = np.array(img_rgb.resize((224,224))) / 255.0
@@ -557,7 +753,7 @@ def run_inference(image, model_choice, enable_cam=False, tech_open=False):
 
     if model_choice == "no-model":
         msg = "No model is available yet. Train or restore the checkpoint files to enable inference."
-        return (None, None, f'<div class="report-card">{msg}</div>', None, None, None, None)
+        return (None, _EMPTY_PROB_HTML, f'<div class="report-card">{msg}</div>', _EMPTY_BREAKDOWN_HTML, None, None)
 
     if use_ens:
         all_w, per = [], {}
@@ -572,24 +768,18 @@ def run_inference(image, model_choice, enable_cam=False, tech_open=False):
         mdl = LOADED_MODELS.get(model_choice)
         if mdl is None:
             return (
-                None, None, f'<div class="report-card">{model_choice} not loaded.</div>',
-                None, None, None, None,
+                None, _EMPTY_PROB_HTML, f'<div class="report-card">{model_choice} not loaded.</div>',
+                _EMPTY_BREAKDOWN_HTML, None, None,
             )
         pred_c, avg = predict_single(mdl, inp)
         conf = float(avg[pred_c])
         per  = {model_choice: avg}
         used = model_choice
-        # Grad-CAM++ only computed when toggled on AND Technical Details is open
-        if enable_cam and tech_open:
+        # Grad-CAM++ only computed when explicitly toggled on
+        if enable_cam:
             cam_img, activation, lung_mask = get_gradcam(mdl, model_choice, inp, raw_np)
 
     pred = CLASS_NAMES[pred_c]
-    md = _build_md(pred, conf, avg, used, activation, per if use_ens else None)
-
-    # Fast path for normal users: skip heavy Matplotlib rendering while Technical Details is closed
-    if not tech_open:
-        cached = {"avg": avg, "per": per, "used": used, "use_ens": use_ens, "charts_built": False}
-        return (None, None, md, None, None, None, cached)
 
     if not enable_cam:
         gf = None
@@ -598,10 +788,10 @@ def run_inference(image, model_choice, enable_cam=False, tech_open=False):
     else:
         gf = _fig_gradcam(raw_np, cam_img, pred, conf, used, activation, lung_mask)
 
-    pf = _fig_prob(avg, used)
-    bf = _fig_breakdown(per, single=(not use_ens))
-    cached = {"avg": avg, "per": per, "used": used, "use_ens": use_ens, "charts_built": True}
-    return (gf, pf, md, bf, None, None, cached)
+    pf = _html_prob(avg, used)
+    bf = _html_breakdown(per, single=(not use_ens))
+    md = _build_md(pred, conf, avg, used, activation, per if use_ens else None)
+    return (gf, pf, md, bf, None, None)
 
 # ── FIGURE HELPERS (White + Medical Green Clinical Palette) ──
 BG   = "#ffffff"; CARD = "#f4faf7"; PANEL = "#d6eae1"
@@ -1042,6 +1232,17 @@ gradio-app:not(.theme-dark) {
     --tab-item-selected-border-color:    var(--acc)   !important;
     --tab-item-text-color:               var(--mut)   !important;
     --tab-item-selected-text-color:      var(--wht)   !important;
+    color-scheme: light;
+}
+body.dark:not(.theme-dark) .prose b,
+body.dark:not(.theme-dark) .prose strong,
+html:not(.theme-dark) .report-card b,
+html:not(.theme-dark) .report-card strong {
+    color: #0f2922 !important;
+}
+html:not(.theme-dark) .app-sub,
+html:not(.theme-dark) .app-sub span {
+    color: #047857 !important;
 }
 
 /* ══════════════════════════════════════════════
@@ -1431,24 +1632,228 @@ html.theme-dark .t-a, gradio-app.theme-dark .t-a { background:#0d3326 !important
     box-shadow: 0 6px 16px rgba(4, 120, 87, 0.32) !important;
 }
 
+/* Pure client-side Technical Details toggle (0ms instant, zero server queue wait) */
+html:not(.tech-open) .tech-panel,
+body:not(.tech-open) .tech-panel {
+    display: none !important;
+}
+.details-host,
+.details-host.block,
+.details-host > div,
+.details-host .html-container,
+.details-host .prose {
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    width: 100% !important;
+}
+#details-toggle-btn,
 .details-toggle-btn,
 .details-toggle-btn button,
 button.details-toggle-btn {
+    width: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 0.4rem !important;
+    cursor: pointer !important;
     background: var(--btn-details-bg) !important;
     color: var(--btn-details-text) !important;
     border: 1.5px solid var(--btn-details-bdr) !important;
     border-radius: 10px !important;
     font-weight: 700 !important;
     font-size: 0.84rem !important;
-    min-height: 40px !important;
+    min-height: 42px !important;
+    padding: 0.45rem 0.75rem !important;
     box-shadow: var(--btn-shadow) !important;
-    transition: background 0.18s, transform 0.15s, box-shadow 0.18s !important;
+    transition: background 0.15s, transform 0.12s, box-shadow 0.15s !important;
 }
+#details-toggle-btn:hover,
 .details-toggle-btn:hover,
 .details-toggle-btn button:hover,
 button.details-toggle-btn:hover {
     background: var(--btn-details-hover) !important;
     transform: translateY(-1px) !important;
+}
+#details-toggle-btn:active {
+    transform: translateY(0) !important;
+}
+
+/* Instant Native SVG/HTML Diagnostic Charts (Probabilities & Model Breakdown) */
+.viz-empty {
+    text-align: center;
+    padding: 1.4rem 0.8rem;
+    color: var(--mut) !important;
+    font-style: italic;
+    font-size: 0.86rem;
+}
+.viz-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    padding: 0.25rem 0.1rem;
+}
+.viz-card {
+    background: var(--bg);
+    border: 1px solid var(--bdr);
+    border-radius: 12px;
+    padding: 0.8rem 0.9rem;
+}
+.viz-title {
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--acc-dark) !important;
+    margin-bottom: 0.7rem;
+    letter-spacing: 0.3px;
+}
+.viz-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+.viz-bar-row {
+    display: grid;
+    grid-template-columns: 112px 1fr 48px;
+    align-items: center;
+    gap: 0.5rem;
+}
+.viz-bar-label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--wht) !important;
+}
+.viz-bar-track {
+    height: 12px;
+    background: var(--panel);
+    border: 1px solid var(--bdr);
+    border-radius: 999px;
+    overflow: hidden;
+}
+.viz-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+}
+.viz-bar-val {
+    text-align: right;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--wht) !important;
+}
+.viz-bar-row.is-best .viz-bar-track {
+    border-color: var(--acc);
+}
+.viz-donut-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+.viz-donut-svg {
+    width: 126px !important;
+    height: 126px !important;
+    flex-shrink: 0;
+}
+.viz-donut-pct {
+    fill: var(--wht);
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 16px;
+    font-weight: 700;
+}
+.viz-donut-lbl {
+    fill: var(--mut);
+    font-family: 'AnthropicSans', sans-serif !important;
+    font-size: 8.5px;
+    font-weight: 700;
+}
+.viz-legend {
+    display: flex;
+    flex-direction: column;
+    gap: 0.36rem;
+    min-width: 135px;
+}
+.viz-leg-item {
+    display: flex;
+    align-items: center;
+    gap: 0.42rem;
+    font-size: 0.75rem;
+}
+.viz-leg-name {
+    color: var(--wht) !important;
+    font-family: 'AnthropicMono', monospace !important;
+    font-weight: 600;
+    flex: 1;
+}
+.viz-leg-val {
+    color: var(--mut) !important;
+    font-family: 'AnthropicMono', monospace !important;
+    font-weight: 700;
+}
+.viz-leg-item.is-best .viz-leg-val {
+    color: var(--acc-dark) !important;
+}
+.viz-sc-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.viz-sc-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.45rem 0.65rem;
+    border-radius: 9px;
+    background: var(--panel);
+    border: 1px solid var(--bdr);
+    overflow: hidden;
+}
+.viz-sc-row.is-best {
+    border-color: var(--acc);
+}
+.viz-sc-bg {
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    opacity: 0.24;
+    pointer-events: none;
+}
+.viz-sc-name, .viz-sc-val {
+    position: relative;
+    z-index: 1;
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--wht) !important;
+}
+.viz-radar-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.viz-radar-svg {
+    width: 100% !important;
+    max-width: 245px !important;
+    height: auto !important;
+}
+.viz-radar-lbl {
+    fill: var(--wht);
+    font-family: 'AnthropicMono', monospace !important;
+    font-size: 8.5px;
+    font-weight: 700;
+}
+.viz-hm-model { font-weight: 700; }
+.viz-hm-best { color: var(--acc-dark) !important; font-weight: 800; background: var(--panel) !important; }
+@media (max-width: 720px) {
+    .viz-grid-2 { grid-template-columns: 1fr !important; }
+    .viz-bar-row { grid-template-columns: 98px 1fr 44px !important; }
 }
 
 /* ── Technical Controls Panel (Card + Model Pill + Toggle + Real Tactile Tool Buttons) ── */
@@ -1968,6 +2373,19 @@ button, .gr-button {
         padding: 0.5rem 1rem !important;
         align-self: center !important;
     }
+    html.tech-open .main-layout-row {
+        align-items: flex-start !important;
+    }
+    html.tech-open .main-layout-row > .left-panel {
+        min-height: auto !important;
+        position: sticky !important;
+        top: 0.65rem !important;
+    }
+    html.tech-open .left-panel .xray-upload-box {
+        flex: 0 0 auto !important;
+        min-height: 215px !important;
+        max-height: 230px !important;
+    }
 }
 
 /* ── Tablet & Narrow Desktop (≤960px) ── */
@@ -2433,26 +2851,24 @@ medical_theme = gr.themes.Base(
 # ── JS ────────────────────────────────────────────────────────
 INIT_JS = """
 () => {
-    /* ── Viewport meta fix — enable proper zoom & device width ── */
-    const fixViewport = () => {
-        let meta = document.querySelector('meta[name="viewport"]');
-        if (!meta) {
-            meta = document.createElement('meta');
-            meta.name = 'viewport';
-            document.head.appendChild(meta);
-        }
-        meta.setAttribute('content',
-            'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=5.0, user-scalable=yes'
-        );
-    };
-    fixViewport();
-    setTimeout(fixViewport, 500);
+    /* ── Viewport meta fix ── */
+    let meta = document.querySelector('meta[name="viewport"]');
+    if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'viewport';
+        document.head.appendChild(meta);
+    }
+    meta.setAttribute('content',
+        'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=5.0, user-scalable=yes'
+    );
 
-    /* ── Theme toggle (defaults to White + Medical Green Light Mode; strips Gradio .dark in Light Mode) ── */
+    /* ── Theme applier (White + Medical Green default; strips Gradio OS .dark in Light Mode) ── */
     const applyTheme = (isDark) => {
-        document.documentElement.classList.toggle('theme-dark', isDark);
+        const root = document.documentElement;
+        root.style.colorScheme = isDark ? 'dark' : 'light';
+        root.classList.toggle('theme-dark', isDark);
         document.body.classList.toggle('theme-dark', isDark);
-        document.documentElement.classList.toggle('dark', isDark);
+        root.classList.toggle('dark', isDark);
         document.body.classList.toggle('dark', isDark);
         const app = document.querySelector('gradio-app');
         if (app) {
@@ -2461,84 +2877,55 @@ INIT_JS = """
         }
         const btn = document.getElementById('theme-toggle');
         if (btn) btn.textContent = isDark ? '☀️ Light' : '🌙 Dark';
-        localStorage.setItem('cxr-theme-medical', isDark ? 'dark' : 'light');
+        try { localStorage.setItem('cxr-theme-medical', isDark ? 'dark' : 'light'); } catch (_) {}
     };
 
-    const bindToggle = () => {
-        const btn = document.getElementById('theme-toggle');
-        if (!btn || btn.dataset.bound === 'true') return;
-        btn.dataset.bound = 'true';
-        applyTheme(localStorage.getItem('cxr-theme-medical') === 'dark');
-        btn.addEventListener('click', () => {
-            applyTheme(!document.documentElement.classList.contains('theme-dark'));
-        });
-    };
-
-    /* ── Lock dropdown typing ── */
-    const lockDropdownTyping = () => {
-        const sel = [
-            '.gr-dropdown input', '.gr-dropdown textarea',
-            '.gr-dropdown [contenteditable="true"]', '.choices__input',
-            'input[role="combobox"]', 'input[aria-autocomplete]'
-        ];
-        document.querySelectorAll(sel.join(',')).forEach((inp) => {
-            inp.setAttribute('readonly', 'readonly');
-            inp.setAttribute('autocomplete', 'off');
-            inp.setAttribute('inputmode', 'none');
-            inp.style.cursor = 'pointer';
-            inp.style.caretColor = 'transparent';
-            if (inp.dataset.lockedDropdown === 'true') return;
-            inp.dataset.lockedDropdown = 'true';
-            let last = inp.value;
-            inp.addEventListener('focus',     () => { last = inp.value; }, true);
-            inp.addEventListener('mousedown', () => { last = inp.value; }, true);
-            const stop = (e) => {
-                const ok = ['Tab','Enter','Escape','ArrowDown','ArrowUp','ArrowLeft','ArrowRight'];
-                if (!ok.includes(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); inp.value = last; }
-            };
-            inp.addEventListener('keydown',     stop,  true);
-            inp.addEventListener('keyup',       () => { inp.value = last; }, true);
-            inp.addEventListener('keypress',    stop,  true);
-            inp.addEventListener('beforeinput', (e) => { e.preventDefault(); e.stopImmediatePropagation(); inp.value = last; }, true);
-            inp.addEventListener('input',       (e) => { e.preventDefault(); e.stopImmediatePropagation(); inp.value = last; }, true);
-            inp.addEventListener('paste',       (e) => { e.preventDefault(); e.stopImmediatePropagation(); inp.value = last; }, true);
-            inp.addEventListener('drop',        (e) => { e.preventDefault(); e.stopImmediatePropagation(); inp.value = last; }, true);
-        });
-        document.querySelectorAll('.gr-dropdown,.gr-dropdown *,.choices,.choices *').forEach(el => {
-            if (el.closest('.locked-dropdown')) return;
-            el.style.cursor = 'pointer';
-        });
-    };
-
-    /* ── Lightweight responsive sync (CSS handles desktop Grid & mobile Flex; zero thrashing) ── */
-    let _rafPending = false;
-    const syncUi = () => {
-        _rafPending = false;
-        bindToggle();
-        /* Keep Gradio's auto .dark class in sync with our explicit theme choice */
-        const isDark = localStorage.getItem('cxr-theme-medical') === 'dark';
-        if (document.body.classList.contains('dark') !== isDark) {
-            applyTheme(isDark);
+    /* ── Technical Details applier (0ms pure client-side toggle — never waits for server!) ── */
+    const applyTech = (isOpen) => {
+        document.documentElement.classList.toggle('tech-open', isOpen);
+        document.body.classList.toggle('tech-open', isOpen);
+        const app = document.querySelector('gradio-app');
+        if (app) app.classList.toggle('tech-open', isOpen);
+        const btn = document.getElementById('details-toggle-btn');
+        if (btn) {
+            btn.textContent = isOpen
+                ? '✕  Hide Technical Details'
+                : '🔬  Technical Details (How It Works)';
+            btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
         }
-        lockDropdownTyping();
-    };
-    const scheduleSync = () => {
-        if (_rafPending) return;
-        _rafPending = true;
-        requestAnimationFrame(syncUi);
     };
 
-    const startObserver = () => {
-        if (window.__cxrObserverStarted) return;
-        window.__cxrObserverStarted = true;
-        const obs = new MutationObserver(scheduleSync);
-        obs.observe(document.body, { childList: true, subtree: true });
-    };
+    /* ── Single global delegated click handler — survives any Gradio DOM re-render ── */
+    if (!window.__cxrEventsBound) {
+        window.__cxrEventsBound = true;
+        document.addEventListener('click', (e) => {
+            const themeBtn = e.target && e.target.closest ? e.target.closest('#theme-toggle') : null;
+            if (themeBtn) {
+                e.preventDefault();
+                applyTheme(!document.documentElement.classList.contains('theme-dark'));
+                return;
+            }
+            const detBtn = e.target && e.target.closest ? e.target.closest('#details-toggle-btn') : null;
+            if (detBtn) {
+                e.preventDefault();
+                applyTech(!document.documentElement.classList.contains('tech-open'));
+                return;
+            }
+        });
+    }
 
-    syncUi();
-    startObserver();
-    setTimeout(syncUi, 250);
-    setTimeout(syncUi, 900);
+    const savedDark = (() => {
+        try { return localStorage.getItem('cxr-theme-medical') === 'dark'; } catch (_) { return false; }
+    })();
+    applyTheme(savedDark);
+    applyTech(document.documentElement.classList.contains('tech-open'));
+    /* Re-assert theme once after Gradio finishes booting (in case Gradio adds body.dark) */
+    setTimeout(() => applyTheme((() => {
+        try { return localStorage.getItem('cxr-theme-medical') === 'dark'; } catch (_) { return false; }
+    })()), 350);
+    setTimeout(() => applyTheme((() => {
+        try { return localStorage.getItem('cxr-theme-medical') === 'dark'; } catch (_) { return false; }
+    })()), 1100);
 }
 """
 
@@ -2768,29 +3155,6 @@ def run_seg_panel(image):
     return _fig_seg(raw_np, seg)
 
 
-def _toggle_details(is_open, last_res):
-    new_state = not is_open
-    label = "✕  Hide Technical Details" if new_state else "🔬  Technical Details (How It Works)"
-    pf_out = gr.update()
-    bf_out = gr.update()
-    updated_res = last_res
-    if new_state and isinstance(last_res, dict) and not last_res.get("charts_built"):
-        plt.close("all")
-        pf_out = _fig_prob(last_res["avg"], last_res["used"])
-        bf_out = _fig_breakdown(last_res["per"], single=(not last_res["use_ens"]))
-        updated_res = dict(last_res, charts_built=True)
-    return (
-        new_state,
-        gr.update(value=label),
-        gr.update(visible=new_state),
-        gr.update(visible=new_state),
-        gr.update(visible=new_state),
-        pf_out,
-        bf_out,
-        updated_res,
-    )
-
-
 def _toggle_gradcam(on, image, model_choice):
     plt.close("all")
     if not on:
@@ -2827,18 +3191,21 @@ def _run_seg_and_open(image):
     return run_seg_panel(image), gr.update(open=True)
 
 
+_DETAILS_BTN_HTML = (
+    '<button type="button" id="details-toggle-btn" aria-expanded="false">'
+    '🔬  Technical Details (How It Works)'
+    '</button>'
+)
+
 with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
 
     gr.HTML(HEADER_HTML, elem_classes=["header-host"])
 
     demo.load(fn=None, inputs=None, outputs=None, js=INIT_JS)
 
-    tech_open = gr.State(False)
-    last_result = gr.State(None)
-
     with gr.Row(equal_height=False, elem_classes=["main-layout-row"]):
 
-        # ── LEFT (Simple Normal-User Controls + On-Demand Technical Details) ──
+        # ── LEFT (Simple Normal-User Controls + Instant Client-Side Technical Details Toggle) ──
         with gr.Column(scale=1, min_width=0, elem_classes=["left-panel"]):
             image_input = gr.Image(
                 type="pil",
@@ -2852,16 +3219,12 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 size="lg",
                 elem_classes=["primary-run-btn"],
             )
-            details_btn = gr.Button(
-                "🔬  Technical Details (How It Works)",
-                size="sm",
-                elem_classes=["details-toggle-btn"],
-            )
+            gr.HTML(_DETAILS_BTN_HTML, elem_classes=["details-host"])
 
             _single_model_mode = len(MODEL_CHOICES) <= 1
 
-            # Hidden by default — revealed when the user clicks "Technical Details"
-            with gr.Column(visible=False, elem_classes=["tech-controls-box"]) as tech_controls:
+            # Hidden via CSS until user clicks "Technical Details" (0ms instant toggle!)
+            with gr.Column(elem_classes=["tech-controls-box", "tech-panel"]) as tech_controls:
                 if _single_model_mode:
                     gr.HTML(_active_model_badge_html(_DEFAULT_MODEL_CHOICE))
                 else:
@@ -2920,12 +3283,12 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                         elem_classes=["tool-btn"],
                     )
 
-        # ── RIGHT (Primary Report First; Technical Panels Hidden Until Requested) ──
+        # ── RIGHT (Primary Report First; Technical Panels Instant-Toggled via CSS) ──
         with gr.Column(scale=2, min_width=0, elem_classes=["results-column"]):
             with gr.Accordion("📋 Diagnostic Report", open=True, elem_classes=["result-section"]):
                 result_out = gr.HTML(_WELCOME_REPORT_HTML)
 
-            with gr.Column(visible=False) as tech_results:
+            with gr.Column(elem_classes=["tech-panel"]) as tech_results:
                 gr.HTML('<div class="tech-banner">🔬 Technical Analysis &amp; Explainability (XAI)</div>')
 
                 with gr.Accordion("🔥 Grad-CAM++ XAI", open=True, visible=False, elem_classes=["result-section"]) as gradcam_section:
@@ -2943,12 +3306,12 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                         gr.HTML(_MAIN_LINK_HTML)
 
                 with gr.Accordion("📊 Probabilities", open=True, elem_classes=["result-section"]):
-                    prob_out = gr.Plot(value=None, show_label=False)
+                    prob_out = gr.HTML(_EMPTY_PROB_HTML)
 
                 with gr.Accordion("🤝 Model Breakdown", open=True, elem_classes=["result-section"]):
-                    breakdown_out = gr.Plot(value=None, show_label=False)
+                    breakdown_out = gr.HTML(_EMPTY_BREAKDOWN_HTML)
 
-    with gr.Column(visible=False) as tech_metrics:
+    with gr.Column(elem_classes=["tech-panel"]) as tech_metrics:
         with gr.Accordion("📈 Model Performance Metrics", open=False, elem_classes=["result-section"]):
             gr.HTML(METRICS_HTML)
             _loaded_names = " · ".join(_DISPLAY_NAME.get(k, k) for k in LOADED_MODELS) or "none loaded"
@@ -2973,28 +3336,19 @@ with gr.Blocks(title="Chest X-Ray Detection", fill_width=True) as demo:
                 """)
 
     # ── EVENT WIRING ────────────────────────────────────────────
-    # Instant toggle for Technical Details (bypasses queue; lazy-builds charts only if needed)
-    details_btn.click(
-        fn=_toggle_details,
-        inputs=[tech_open, last_result],
-        outputs=[tech_open, details_btn, tech_controls, tech_results, tech_metrics, prob_out, breakdown_out, last_result],
-        queue=False,
-        show_progress="hidden",
-    )
-
-    # Auto-predict on image upload/change for seamless normal-user flow
+    # Auto-predict on image upload/change for seamless normal-user flow (instant: zero Matplotlib!)
     image_input.change(
         fn=run_inference,
-        inputs=[image_input, model_select, enable_cam, tech_open],
-        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out, last_result],
+        inputs=[image_input, model_select, enable_cam],
+        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out],
         show_progress="minimal",
     )
 
     # Also support explicit Analyze X-Ray click
     run_btn.click(
         fn=run_inference,
-        inputs=[image_input, model_select, enable_cam, tech_open],
-        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out, last_result],
+        inputs=[image_input, model_select, enable_cam],
+        outputs=[gradcam_out, prob_out, result_out, breakdown_out, cmp_out, seg_out],
         show_progress="minimal",
     )
 
